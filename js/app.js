@@ -1,5 +1,5 @@
 // Giao diện Cờ Tỷ Phú Việt Nam
-import { BOARD, GROUPS, SIZE, AIRPORT, AIRPORT_FEE, BAIL, SALARY, RESORT_RENT, PLAYER_COLORS, WIN_LABEL, levelCost, SELL_RATE, BUYOUT_RATE, ICONS } from './data.js';
+import { BOARD, GROUPS, SIZE, AIRPORT, AIRPORT_FEE, BAIL, SALARY, RESORT_RENT, PLAYER_COLORS, WIN_LABEL, levelCost, SELL_RATE, BUYOUT_RATE, ICONS, normMap, mapMeta, syncActiveMap, winLabelOf } from './data.js';
 import { canFly, newGame, apply, tick, timeLeft, BOT_THINK, ownsGroup, RAND_FEST_MULT, isRandFest, fmt, fmtFull, rentOf, tileValue, buyoutCost, buildCost, maxBuildLevel, ownedBy, netWorth, animTime, ANIM } from './engine.js';
 import { botAction } from './bot.js';
 import { HostNet, GuestNet } from './net.js';
@@ -121,6 +121,38 @@ const isMine = () => {
 
 // ---------- bộ vẽ 3D (Three.js). G = null -> dùng bàn cờ DOM cũ ----------
 let G = null;
+let activeMap = 'vn';
+const curMapMeta = () => mapMeta(activeMap);
+const lvlNames = () => {
+  const M = curMapMeta();
+  return [M.buyOnly, `${M.houseTitle} cấp 1`, `${M.houseTitle} cấp 2`, `${M.houseTitle} cấp 3`, M.hotelLabel];
+};
+function makeTileLabels() {
+  return BOARD.map((t) => ({ name: t.name, sub: tileSub(t) }));
+}
+function refreshBoardLabels() {
+  if (!tileEls.length) return;
+  BOARD.forEach((t, i) => {
+    const el = tileEls[i];
+    if (!el) return;
+    const nm = el.querySelector('.nm');
+    if (nm) nm.textContent = t.name;
+    const pr = el.querySelector('.pr');
+    if (pr && !(S && S.own[i]?.o >= 0)) pr.textContent = tileSub(t);
+  });
+}
+function applyActiveMap(mapKey, { autoTheme = false } = {}) {
+  activeMap = syncActiveMap(mapKey);
+  const M = curMapMeta();
+  refreshBoardLabels();
+  const cBack = $('#card3d .back b'), cHead = $('#card3d .cf-head');
+  if (cBack) cBack.textContent = M.chanceName.toUpperCase();
+  if (cHead) cHead.textContent = M.chanceName.toUpperCase();
+  const webSub = $('.tb-title > span:not([class])');
+  if (webSub) webSub.textContent = M.short;
+  G?.setBoardMap?.(activeMap, makeTileLabels());
+  window.__tdSyncMap?.(activeMap, { autoTheme });
+}
 async function initGL() {
   try {
     const mod = await import('../skin/scene3d.js');   // chỉ có trong bản app (app/skin): Three.js 3D + mô hình KayKit
@@ -131,6 +163,7 @@ async function initGL() {
       band: t.group ? GROUPS[t.group].color : null,
       icon: ICONS[t.icon] && !['city', 'resort'].includes(t.type) ? `assets/icons/${ICONS[t.icon]}.webp` : null,
     })));
+    mod.setBoardMap?.(activeMap, makeTileLabels());
     mod.setTheme(document.documentElement.dataset.td || 'midnight');
     window.__td3d = mod;
     mod.setMode($('#game').classList.contains('hidden') ? 'home' : 'game');
@@ -166,7 +199,7 @@ function tileSub(t) {
     case 'start': return `Nhận ${fmt(SALARY)}`;
     case 'island': return 'Kẹt 3 lượt';
     case 'festival': return 'Thuê ×2 → ×5';
-    case 'airport': return `Bay · ${fmt(AIRPORT_FEE)}`;
+    case 'airport': return curMapMeta().flySub;
   }
   return '';
 }
@@ -725,21 +758,23 @@ function monoFx(tiles, pcolor) {
 
 // ---------- lá bài Cơ Hội lật 3D ----------
 const CARD_TO = { 0: '🏁', 31: '🐢', 17: '🏮', 24: '✈️', 16: '🎆' };
+const COSMOS_CARD_TO = { 0: '🚀', 31: '☀️', 17: '🪐', 24: '🛸', 16: '💥' };
 function cardLook(e) {
+  const sp = activeMap === 'cosmos';
   switch (e.kind) {
-    case 'money': return e.amount > 0 ? ['🧧', 'good'] : ['💸', 'bad'];
-    case 'collectEach': return ['🧧', 'good'];
-    case 'freeCard': return ['🛟', 'good'];
+    case 'money': return e.amount > 0 ? [sp ? '💎' : '🧧', 'good'] : ['💸', 'bad'];
+    case 'collectEach': return [sp ? '🌌' : '🧧', 'good'];
+    case 'freeCard': return [sp ? '🚀' : '🛟', 'good'];
     case 'payEach': case 'repairs': return ['💸', 'bad'];
     case 'demolish': return ['💥', 'fire'];
     case 'burn': return ['🔥', 'fire'];
-    case 'hostFest': return ['🎆', 'good'];
-    case 'island': return ['🌴', 'bad'];
-    case 'moveBy': return ['🛵', 'bad'];
-    case 'nearestResort': return ['⛱️', 'move'];
-    case 'move': return [CARD_TO[e.to] || '✈️', e.to === 0 ? 'good' : 'move'];
+    case 'hostFest': return [sp ? '💥' : '🎆', 'good'];
+    case 'island': return [sp ? '🕳️' : '🌴', 'bad'];
+    case 'moveBy': return [sp ? '☄️' : '🛵', 'bad'];
+    case 'nearestResort': return [sp ? '🛰️' : '⛱️', 'move'];
+    case 'move': return [(sp ? COSMOS_CARD_TO[e.to] : CARD_TO[e.to]) || (sp ? '🛸' : '✈️'), e.to === 0 ? 'good' : 'move'];
   }
-  return ['🧧', 'move'];
+  return [sp ? '🌀' : '🧧', 'move'];
 }
 async function showCard(e) {
   const [icon, tone] = cardLook(e);
@@ -792,10 +827,11 @@ async function rollDice(d) {
 
 // ---------- người chơi ----------
 function renderPlayers() {
+  const M = curMapMeta();
   $('#players').innerHTML = S.players.map((p, i) => {
     const props = ownedBy(S, i).length;
     const tag = p.bot ? 'máy' : (mode === 'online' && i === mySeat ? 'bạn' : '');
-    const st = [props ? `🏠 ${props} đất` : 'Chưa có đất', p.island ? `🌴 kẹt ${p.island}` : '', p.travel ? '✈️' : '', p.freeCards ? `🛟×${p.freeCards}` : '', p.out ? '💥 phá sản' : ''].filter(Boolean).join(' · ');
+    const st = [props ? `${activeMap === 'cosmos' ? '🪐' : '🏠'} ${props} ${M.landNoun}` : `Chưa có ${M.landNoun}`, p.island ? `${M.islandIcon} kẹt ${p.island}` : '', p.travel ? M.airportIcon : '', p.freeCards ? `🛟×${p.freeCards}` : '', p.out ? '💥 phá sản' : ''].filter(Boolean).join(' · ');
     return `<div class="pc${i === S.cur && S.phase !== 'over' ? ' cur' : ''}${p.out ? ' out' : ''}" style="--c:${p.color}" data-pid="${i}">
       <div class="tk">${avatar(i)}</div>
       <div class="nm">${esc(p.name)}${tag ? `<small>${tag}</small>` : ''}</div>
@@ -845,15 +881,15 @@ function setPicks(list) {
   G?.setPicks(list);
 }
 function offerHead(i) {
-  const t = BOARD[i];
+  const t = BOARD[i], M = curMapMeta();
   const g = t.group ? GROUPS[t.group] : null;
-  return `<div class="o-head"><span class="gbar" style="background:${g ? g.color : '#18a0b5'}"></span>${ico(t.icon, 'oi')} ${esc(t.name)}<small class="muted" style="font-weight:600;font-size:.7em">${g ? esc(g.name) : 'Khu du lịch'}</small></div>`;
+  return `<div class="o-head"><span class="gbar" style="background:${g ? g.color : '#18a0b5'}"></span>${ico(t.icon, 'oi')} ${esc(t.name)}<small class="muted" style="font-weight:600;font-size:.7em">${g ? esc(g.name) : M.resortLabel}</small></div>`;
 }
-const LVL_NAME = ['Chỉ mua đất', 'Nhà cấp 1', 'Nhà cấp 2', 'Nhà cấp 3', 'Khách sạn'];
 
 function renderActions() {
   const box = $('#actions');
   const p = S.players[S.cur];
+  const M = curMapMeta(), LVL_NAME = lvlNames();
   const lbl = $('#turnLabel');
   lbl.style.setProperty('--pc', p.color);
   lbl.innerHTML = S.phase === 'over' ? '' : `<span class="tk" style="--c:${p.color}">${avatar(S.cur)}</span>${isMineRaw() ? (mode === 'local' && S.players.filter((q) => !q.bot).length > 1 ? `Lượt của ${esc(p.name)}` : 'Lượt của bạn') : `Lượt của ${esc(p.name)}`}`;
@@ -870,27 +906,27 @@ function renderActions() {
   switch (S.phase) {
     case 'roll':
       if (p.island) {
-        h = `<div class="msg">🌴 Bạn đang kẹt ở Đảo Hoang (còn ${p.island} lượt)</div>
+        h = `<div class="msg">${M.islandIcon} Bạn đang kẹt ở ${M.islandName} (còn ${p.island} lượt)</div>
           <div class="row"><button class="btn primary" data-a="roll">🎲 Gieo tìm đôi</button>
-          <button class="btn gold" data-a="payBail" ${p.money < BAIL ? 'disabled' : ''}>⛵ Trả ${fmt(BAIL)}</button>
-          ${p.freeCards ? '<button class="btn green" data-a="useCard">🛟 Dùng thẻ cứu hộ</button>' : ''}</div>`;
+          <button class="btn gold" data-a="payBail" ${p.money < BAIL ? 'disabled' : ''}>${M.bailBtnIcon} Trả ${fmt(BAIL)}</button>
+          ${p.freeCards ? `<button class="btn green" data-a="useCard">🛟 Dùng ${M.cardEscape}</button>` : ''}</div>`;
       } else {
         h = `${S.rolledDouble ? '<div class="msg">🎲 Gieo đôi! Bạn được gieo tiếp</div>' : ''}
           <button class="btn primary big-roll" data-a="roll"><img class="bi" src="assets/icons/die.webp" alt="">Gieo xúc xắc</button>`;
       }
       break;
     case 'travel':
-      h = `<div class="msg">✈️ Chọn ô để bay tới · vé <b>${p.freeFly ? 'miễn phí 🎁' : fmtFull(AIRPORT_FEE)}</b></div><button class="btn" data-a="skip">Không bay, gieo xúc xắc</button>`;
+      h = `<div class="msg">${M.airportIcon} Chọn ô để ${M.flyVerb} tới · phí <b>${p.freeFly ? 'miễn phí 🎁' : fmtFull(AIRPORT_FEE)}</b></div><button class="btn" data-a="skip">Không ${M.flyVerb}, gieo xúc xắc</button>`;
       setPicks(BOARD.map((_, i) => i).filter((i) => canFly(S, S.cur, i)));
       break;
     case 'target':
-      h = `<div class="msg">${pd.kind === 'burn' ? '🔥 Chọn nhà của đối thủ để <b>đốt</b> (giảm 1 cấp)' : '💥 Chọn nhà của đối thủ để <b>phá</b>'}</div><button class="btn" data-a="skip">Bỏ qua</button>`;
+      h = `<div class="msg">${pd.kind === 'burn' ? `🔥 Chọn ${M.houseLabel} của đối thủ để <b>${activeMap === 'cosmos' ? 'giảm 1 cấp' : 'đốt'}</b> (giảm 1 cấp)` : `💥 Chọn ${M.houseLabel} của đối thủ để <b>phá</b>`}</div><button class="btn" data-a="skip">Bỏ qua</button>`;
       setPicks(pd.tiles);
       break;
     case 'buy': {
       const i = pd.tile, t = BOARD[i];
       if (t.type === 'resort') {
-        h = `<div class="offer">${offerHead(i)}<div class="sub">Thuê khi có 1 khu: ${fmt(RESORT_RENT[1])} · càng nhiều khu càng cao</div>
+        h = `<div class="offer">${offerHead(i)}<div class="sub">Thuê khi có 1 ${M.resortLabel.toLowerCase()}: ${fmt(RESORT_RENT[1])} · càng nhiều càng cao</div>
           <div class="row"><button class="btn green" data-a="buy" data-lvl="0" ${p.money < t.price ? 'disabled' : ''}>Mua ${fmt(t.price)}</button><button class="btn" data-a="skip">Bỏ qua</button></div></div>`;
       } else {
         const btns = [0, 1, 2, 3].map((l) => {
@@ -908,7 +944,7 @@ function renderActions() {
         const cost = buildCost(i, o.lvl, l);
         btns.push(`<button class="btn ${l === 4 ? 'primary' : 'gold'}" data-a="upgrade" data-lvl="${l}" ${p.money < cost ? 'disabled' : ''}>${LVL_NAME[l]}<small>trả ${fmt(cost)} · thuê ${fmt(t.rent[l])}</small></button>`);
       }
-      h = `<div class="offer">${offerHead(i)}<div class="sub">Đất của bạn — hiện có ${o.lvl ? LVL_NAME[o.lvl].toLowerCase() : 'đất trống'}. Nâng cấp?</div><div class="lvls">${btns.join('')}</div><button class="btn" data-a="skip">Để sau</button></div>`;
+      h = `<div class="offer">${offerHead(i)}<div class="sub">${M.landNoun[0].toUpperCase() + M.landNoun.slice(1)} của bạn — hiện có ${o.lvl ? LVL_NAME[o.lvl].toLowerCase() : M.landTitle.toLowerCase()}. Nâng cấp?</div><div class="lvls">${btns.join('')}</div><button class="btn" data-a="skip">Để sau</button></div>`;
       break;
     }
     case 'buyout': {
@@ -919,7 +955,7 @@ function renderActions() {
       break;
     }
     case 'festival':
-      h = `<div class="msg">🎆 Chọn đất để mở Lễ Hội${S.festival >= 0 && S.own[S.festival]?.o === S.cur ? ` · chọn lại ${esc(BOARD[S.festival].name)} để lên ×${Math.min(5, (S.festMult || 2) + 1)}` : ' · tiền thuê ×2'}</div><button class="btn" data-a="skip">Bỏ qua</button>`;
+      h = `<div class="msg">${M.festivalIcon} Chọn ${M.landNoun} để mở ${M.festivalName}${S.festival >= 0 && S.own[S.festival]?.o === S.cur ? ` · chọn lại ${esc(BOARD[S.festival].name)} để lên ×${Math.min(5, (S.festMult || 2) + 1)}` : ' · tiền thuê ×2'}</div><button class="btn" data-a="skip">Bỏ qua</button>`;
       setPicks(ownedBy(S, S.cur));
       break;
     case 'debt': {
@@ -928,11 +964,11 @@ function renderActions() {
       const need = -p.money, got = [...sellSel].reduce((a, k) => a + sellValue(k), 0);
       const rows = mine.sort((a, b) => sellValue(a) - sellValue(b)).map((k) => {
         const o = S.own[k], t = BOARD[k];
-        const lv = t.type === 'resort' ? 'Khu du lịch' : o.lvl ? LVL_NAME[o.lvl] : 'Đất trống';
+        const lv = t.type === 'resort' ? M.resortLabel : o.lvl ? LVL_NAME[o.lvl] : M.landTitle;
         return `<button class="sell-row${sellSel.has(k) ? ' on' : ''}" data-sell="${k}"><i class="ck"></i><span class="sn">${esc(t.name)}<small>${lv}</small></span><b>${fmtFull(sellValue(k))}</b></button>`;
       }).join('');
       side.innerHTML = `<div class="sell-box">
-        <div class="o-head">💸 Bán đất trả nợ</div>
+        <div class="o-head">💸 Bán ${M.landNoun} trả nợ</div>
         <div class="sub">Tick ô trong danh sách hoặc bấm thẳng vào ô trên bàn cờ. Ngân hàng trả ${SELL_RATE * 100}% giá trị.</div>
         <div class="sell-list">${rows}</div>
         <div class="sell-sum"><span>Đang thiếu <b class="neg">${fmtFull(need)}</b></span><span>Đã chọn <b class="${got >= need ? 'ok' : ''}">${fmtFull(got)}</b></span></div>
@@ -986,34 +1022,34 @@ function onTileClick(i) {
 
 function showTileInfo(i) {
   if (S) return openModal(`<div class="tip-modal">${tileTip(i)}</div><button class="btn wide" data-close>Đóng</button>`);
-  const t = BOARD[i], o = S?.own[i];
+  const t = BOARD[i], o = S?.own[i], M = curMapMeta(), LVL_NAME = lvlNames();
   let h = `<h3>${ico(t.icon)} ${esc(t.name)}</h3>`;
   if (t.type === 'city') {
     const g = GROUPS[t.group];
     h += `<span class="gchip" style="background:${g.color}">${esc(g.name)}</span>`;
     h += '<table class="rtable">';
-    h += `<tr><td>Giá đất</td><td>${fmt(t.price)}</td></tr>`;
-    LVL_NAME.forEach((n, l) => { h += `<tr class="${o && o.o >= 0 && o.lvl === l ? 'now' : ''}"><td>Thuê: ${l === 0 ? 'đất trống' : n}</td><td>${fmt(t.rent[l])}</td></tr>`; });
-    h += `<tr><td>Xây mỗi nhà</td><td>${fmt(levelCost(t, 1))}</td></tr><tr><td>Xây khách sạn</td><td>${fmt(levelCost(t, 4))}</td></tr></table>`;
-  } else if (t.type === 'resort') {
-    h += '<span class="gchip" style="background:#18a0b5">Khu du lịch</span><table class="rtable">';
     h += `<tr><td>Giá</td><td>${fmt(t.price)}</td></tr>`;
-    [1, 2, 3, 4].forEach((n) => { h += `<tr><td>Thuê khi có ${n} khu</td><td>${fmt(RESORT_RENT[n])}</td></tr>`; });
+    LVL_NAME.forEach((n, l) => { h += `<tr class="${o && o.o >= 0 && o.lvl === l ? 'now' : ''}"><td>Thuê: ${l === 0 ? M.landTitle.toLowerCase() : n}</td><td>${fmt(t.rent[l])}</td></tr>`; });
+    h += `<tr><td>Xây mỗi ${M.houseLabel}</td><td>${fmt(levelCost(t, 1))}</td></tr><tr><td>Xây ${M.hotelLabel.toLowerCase()}</td><td>${fmt(levelCost(t, 4))}</td></tr></table>`;
+  } else if (t.type === 'resort') {
+    h += `<span class="gchip" style="background:#18a0b5">${M.resortLabel}</span><table class="rtable">`;
+    h += `<tr><td>Giá</td><td>${fmt(t.price)}</td></tr>`;
+    [1, 2, 3, 4].forEach((n) => { h += `<tr><td>Thuê khi có ${n}</td><td>${fmt(RESORT_RENT[n])}</td></tr>`; });
     h += '</table>';
   } else {
     const desc = {
-      start: `Đi qua nhận lương ${fmt(SALARY)}. Dừng đúng ô này còn được thêm 1 phần thưởng ngẫu nhiên: nâng cấp miễn phí 1 nhà (trừ khách sạn), thêm tiền, thẻ cứu hộ hoặc vé bay miễn phí.`,
-      chance: 'Rút một thẻ Cơ Hội: may hay rủi tuỳ số!',
-      tax: 'Nộp thuế 10% tổng giá trị đất và nhà (tối thiểu 50tr).',
-      island: `Kẹt tối đa 3 lượt. Thoát bằng cách gieo đôi, trả ${fmt(BAIL)} hoặc dùng thẻ cứu hộ.`,
-      festival: 'Chọn một ô đất của bạn để tổ chức lễ hội: tiền thuê ×2. Tổ chức lại đúng ô đó thì tăng lên ×3, ×4, tối đa ×5.',
-      airport: `Lượt sau được bay tới ô đất trống, đất của mình, Xuất Phát hoặc Lễ Hội (không bay vào đất người khác), vé ${fmtFull(AIRPORT_FEE)}.`,
+      start: `Đi qua nhận lương ${fmt(SALARY)}. Dừng đúng ô này còn được thêm 1 phần thưởng ngẫu nhiên: nâng cấp miễn phí 1 ${M.houseLabel} (trừ ${M.hotelLabel.toLowerCase()}), thêm tiền, ${M.cardEscape} hoặc lượt ${M.flyVerb} miễn phí.`,
+      chance: `Rút một thẻ ${M.chanceName}: may hay rủi tuỳ số!`,
+      tax: `Nộp ${M.taxLog} 10% tổng giá trị tài sản (tối thiểu 50tr).`,
+      island: `Kẹt tối đa 3 lượt. Thoát bằng cách gieo đôi, trả ${fmt(BAIL)} hoặc dùng ${M.cardEscape}.`,
+      festival: `Chọn một ${M.landNoun} của bạn để mở ${M.festivalName}: tiền thuê ×2. Mở lại đúng ô đó thì tăng lên ×3, ×4, tối đa ×5.`,
+      airport: `Lượt sau được ${M.flyVerb} tới ô trống, ô của mình, ${M.startName} hoặc ${M.festivalName} (không vào ô người khác), phí ${fmtFull(AIRPORT_FEE)}.`,
     };
     h += `<p>${desc[t.type] || ''}</p>`;
   }
   if (o && o.o >= 0 && S) {
     const ow = S.players[o.o];
-    h += `<p>Chủ: <b style="color:${ow.color}">${esc(ow.name)}</b>${S.festival === i ? ` · 🎆 Lễ hội ×${S.festMult || 2}` : ''}<br>Tiền thuê hiện tại: <b>${fmt(rentOf(S, i))}</b><br>Giá trị: ${fmt(tileValue(S, i))}${t.type === 'city' && o.lvl >= 4 ? ' · 🏨 Khách sạn: không thể mua lại' : ` · Giá mua lại: ${fmt(buyoutCost(S, i))}`}</p>`;
+    h += `<p>Chủ: <b style="color:${ow.color}">${esc(ow.name)}</b>${S.festival === i ? ` · ${M.festivalIcon} ${M.festivalName} ×${S.festMult || 2}` : ''}<br>Tiền thuê hiện tại: <b>${fmt(rentOf(S, i))}</b><br>Giá trị: ${fmt(tileValue(S, i))}${t.type === 'city' && o.lvl >= 4 ? ` · ${M.hotelIcon} ${M.hotelLabel}: không thể mua lại` : ` · Giá mua lại: ${fmt(buyoutCost(S, i))}`}</p>`;
   }
   h += '<button class="btn wide" data-close>Đóng</button>';
   openModal(h);
@@ -1022,14 +1058,14 @@ function showTileInfo(i) {
 // ---------- bảng thông tin khi rê chuột (ô đất, nhà, người chơi) ----------
 const tipEl = $('#tip');
 const lvlText = (k) => {
-  const t = BOARD[k], o = S.own[k];
-  if (t.type === 'resort') return 'Khu du lịch';
-  return o.lvl ? LVL_NAME[o.lvl] : 'Đất trống';
+  const t = BOARD[k], o = S.own[k], M = curMapMeta(), LVL_NAME = lvlNames();
+  if (t.type === 'resort') return M.resortLabel;
+  return o.lvl ? LVL_NAME[o.lvl] : M.landTitle;
 };
 function tileTip(i) {
-  const t = BOARD[i], o = S?.own[i];
+  const t = BOARD[i], o = S?.own[i], M = curMapMeta(), LVL_NAME = lvlNames();
   const g = t.group ? GROUPS[t.group] : null;
-  let h = `<div class="tp-head"><span class="tp-bar" style="background:${g ? g.color : t.type === 'resort' ? '#18a0b5' : '#c9b68f'}"></span><b>${esc(t.name)}</b>${g ? `<small>${esc(g.name)}</small>` : t.type === 'resort' ? '<small>Khu du lịch</small>' : ''}</div>`;
+  let h = `<div class="tp-head"><span class="tp-bar" style="background:${g ? g.color : t.type === 'resort' ? '#18a0b5' : '#c9b68f'}"></span><b>${esc(t.name)}</b>${g ? `<small>${esc(g.name)}</small>` : t.type === 'resort' ? `<small>${M.resortLabel}</small>` : ''}</div>`;
   if (o) {
     if (o.o < 0) h += `<div class="tp-row"><span>Giá mua</span><b>${fmtFull(t.price)}</b></div><div class="tp-row muted"><span>Chưa có chủ</span></div>${isRandFest(S, i) ? '<div class="tp-tags"><span style="background:#1f9d55">🎊 Festival: thuê +50% cả ván</span></div>' : ''}`;
     else {
@@ -1038,31 +1074,31 @@ function tileTip(i) {
       h += `<div class="tp-row"><span>Hiện có</span><b>${lvlText(i)}</b></div>`;
       h += `<div class="tp-row big"><span>Tiền thuê</span><b>${fmtFull(rentOf(S, i))}</b></div>`;
       const tags = [];
-      if (S.festival === i) tags.push(`🎆 Lễ hội ×${S.festMult || 2}`);
+      if (S.festival === i) tags.push(`${M.festivalIcon} ${M.festivalName} ×${S.festMult || 2}`);
       if (isRandFest(S, i)) tags.push('🎊 Festival +50%');
       if (t.type === 'city' && ownsGroup(S, o.o, t.group)) tags.push('👑 Độc quyền +50%');
       if (tags.length) h += `<div class="tp-tags">${tags.map((x) => `<span>${x}</span>`).join('')}</div>`;
       h += `<div class="tp-row"><span>Giá trị</span><b>${fmtFull(tileValue(S, i))}</b></div>`;
-      h += t.type === 'city' && o.lvl >= 4 ? '<div class="tp-row muted"><span>🏨 Khách sạn: không thể mua lại</span></div>'
+      h += t.type === 'city' && o.lvl >= 4 ? `<div class="tp-row muted"><span>${M.hotelIcon} ${M.hotelLabel}: không thể mua lại</span></div>`
         : `<div class="tp-row"><span>Giá mua lại</span><b>${fmtFull(buyoutCost(S, i))}</b></div>`;
     }
-    if (t.type === 'city') h += `<div class="tp-rents">${LVL_NAME.map((n, l) => `<span class="${o.o >= 0 && o.lvl === l ? 'now' : ''}"><small>${l ? n.replace('Nhà ', '') : 'Đất'}</small>${fmt(t.rent[l])}</span>`).join('')}</div>`;
+    if (t.type === 'city') h += `<div class="tp-rents">${LVL_NAME.map((n, l) => `<span class="${o.o >= 0 && o.lvl === l ? 'now' : ''}"><small>${l ? n.replace(`${M.houseTitle} `, '') : (activeMap === 'cosmos' ? 'Trống' : 'Đất')}</small>${fmt(t.rent[l])}</span>`).join('')}</div>`;
   } else {
     const desc = {
       start: `Đi qua nhận ${fmtFull(SALARY)}. Dừng đúng ô: thêm 1 phần thưởng ngẫu nhiên.`,
-      chance: 'Rút thẻ Cơ Hội: may hoặc rủi!', tax: 'Nộp 10% giá trị đất và nhà.',
-      island: `Kẹt tối đa 3 lượt. Thoát: gieo đôi, trả ${fmt(BAIL)} hoặc thẻ cứu hộ.`,
-      festival: `Mở lễ hội trên đất của bạn: thuê ×2, mở lại cùng chỗ tăng tới ×5.${S && S.festival >= 0 ? ` Đang ở ${BOARD[S.festival].name} ×${S.festMult || 2}.` : ''}`,
-      airport: `Lượt sau bay tới đất trống, đất của mình, Xuất Phát hoặc Lễ Hội. Vé ${fmtFull(AIRPORT_FEE)}.`,
+      chance: `Rút thẻ ${M.chanceName}: may hoặc rủi!`, tax: `Nộp 10% giá trị tài sản.`,
+      island: `Kẹt tối đa 3 lượt. Thoát: gieo đôi, trả ${fmt(BAIL)} hoặc ${M.cardEscape}.`,
+      festival: `Mở ${M.festivalName} trên ${M.landNoun} của bạn: thuê ×2, mở lại cùng chỗ tăng tới ×5.${S && S.festival >= 0 ? ` Đang ở ${BOARD[S.festival].name} ×${S.festMult || 2}.` : ''}`,
+      airport: `Lượt sau ${M.flyVerb} tới ô trống, ô của mình, ${M.startName} hoặc ${M.festivalName}. Phí ${fmtFull(AIRPORT_FEE)}.`,
     };
     h += `<div class="tp-desc">${desc[t.type] || ''}</div>`;
   }
   return h;
 }
 function playerTip(pid) {
-  const p = S.players[pid];
+  const p = S.players[pid], M = curMapMeta();
   const mine = ownedBy(S, pid).sort((a, b) => a - b);
-  const st = [p.island ? `🌴 Kẹt đảo ${p.island} lượt` : '', p.travel ? `✈️ Lượt sau được bay${p.freeFly ? ' (miễn phí)' : ''}` : '', p.freeCards ? `🛟 ${p.freeCards} thẻ cứu hộ` : '', p.out ? '💥 Đã phá sản' : ''].filter(Boolean);
+  const st = [p.island ? `${M.islandIcon} Kẹt ${M.islandName} ${p.island} lượt` : '', p.travel ? `${M.airportIcon} Lượt sau được ${M.flyVerb}${p.freeFly ? ' (miễn phí)' : ''}` : '', p.freeCards ? `🛟 ${p.freeCards} ${M.cardEscape}` : '', p.out ? '💥 Đã phá sản' : ''].filter(Boolean);
   const groups = Object.keys(GROUPS).filter((g) => mine.some((k) => BOARD[k].group === g) && ownsGroup(S, pid, g));
   let h = `<div class="tp-head"><span class="tp-av" style="--c:${p.color}">${avatar(pid)}</span><b>${esc(p.name)}</b>${p.bot ? '<small>máy</small>' : ''}</div>`;
   h += `<div class="tp-row big"><span>Tiền mặt</span><b class="${p.money < 0 ? 'neg' : 'pos'}">${fmtFull(p.money)}</b></div>`;
@@ -1071,7 +1107,7 @@ function playerTip(pid) {
   if (st.length) h += `<div class="tp-desc">${st.join('<br>')}</div>`;
   h += mine.length
     ? `<div class="tp-list">${mine.map((k) => `<div><i style="background:${BOARD[k].group ? GROUPS[BOARD[k].group].color : '#18a0b5'}"></i><span>${esc(BOARD[k].name)}</span><small>${lvlText(k)}</small><b>${fmt(rentOf(S, k))}</b></div>`).join('')}</div>`
-    : '<div class="tp-desc">Chưa có đất</div>';
+    : `<div class="tp-desc">Chưa có ${M.landNoun}</div>`;
   return h;
 }
 function placeTip(x, y) {
@@ -1120,21 +1156,40 @@ $('.stage').addEventListener('click', (e) => {
 
 // ---------- bảng chọn nhân vật (xem trước + thử 4 cảm xúc) ----------
 function openCharPicker(cur, taken, color, onPick) {
-  let sel = cur, emo = 'idle';
-  const draw = () => {
+  const N = CHARACTERS.length || 1;
+  let sel = (((cur | 0) % N) + N) % N, emo = 'idle';
+  const hasGroups = CHARACTERS.length === 8 && CHARACTERS[0]?.group === 'royal' && CHARACTERS[4]?.group === 'cosmos';
+  const cardHtml = (c, k) => `<button class="cp-card${k === sel ? ' on' : ''}${taken.includes(k) && k !== cur ? ' taken' : ''}" data-ch="${k}" style="--c:${color}">${charSVG(k, true)}<span>${esc(c.name)}</span></button>`;
+  const draw = (keepScroll = false) => {
+    const prevScroll = keepScroll ? ($('#modalBox')?.scrollTop || 0) : 0;
+    const curC = CHARACTERS[sel] || CHARACTERS[0];
+    const subText = curC.group === 'cosmos'
+      ? '🚀 Vũ Trụ · Dùng tự do trên mọi bản đồ'
+      : curC.group === 'royal'
+        ? '👑 Hoàng Gia · Dùng tự do trên mọi bản đồ'
+        : curC.kind === 'suit'
+          ? 'Doanh nhân · chớp mắt, đổi cảm xúc theo diễn biến ván'
+          : 'Nhân vật vui nhộn';
+    const gridHtml = hasGroups
+      ? '<div class="cp-sec" style="grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#f2c96b;opacity:.9;padding-top:2px">👑 Hoàng Gia · Việt Nam</div>'
+        + CHARACTERS.slice(0, 4).map((c, k) => cardHtml(c, k)).join('')
+        + '<div class="cp-sec" style="grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#76f2ff;opacity:.95;padding-top:6px">🚀 Vũ Trụ · Không Gian</div>'
+        + CHARACTERS.slice(4, 8).map((c, k) => cardHtml(c, k + 4)).join('')
+      : CHARACTERS.map((c, k) => cardHtml(c, k)).join('');
     openModal(`<h3>🎭 Chọn nhân vật</h3>
       <div class="cp-wrap">
         <div class="cp-preview" style="--c:${color}">${charSVG(sel, true, emo)}</div>
-        <div class="cp-side"><b class="cp-name">${esc(CHARACTERS[sel].name)}</b>
-          <small>${CHARACTERS[sel].kind === 'suit' ? 'Doanh nhân · chớp mắt, đổi cảm xúc theo diễn biến ván' : 'Nhân vật vui nhộn'}</small>
-          ${CHARACTERS[sel].kind === 'suit' ? `<div class="cp-emos">${Object.entries(EMOTIONS).map(([k, v]) => `<button class="btn small${k === emo ? ' gold' : ''}" data-emo="${k}">${v}</button>`).join('')}</div>` : ''}
+        <div class="cp-side"><b class="cp-name">${esc(curC.name)}</b>
+          <small>${subText}</small>
+          ${curC.kind === 'suit' ? `<div class="cp-emos">${Object.entries(EMOTIONS).map(([k, v]) => `<button class="btn small${k === emo ? ' gold' : ''}" data-emo="${k}">${v}</button>`).join('')}</div>` : ''}
         </div>
       </div>
-      <div class="cp-grid">${CHARACTERS.map((c, k) => `<button class="cp-card${k === sel ? ' on' : ''}${taken.includes(k) && k !== cur ? ' taken' : ''}" data-ch="${k}" style="--c:${color}">${charSVG(k, true)}<span>${esc(c.name)}</span></button>`).join('')}</div>
-      <div class="row"><button class="btn primary" id="cpOk">Chọn ${esc(CHARACTERS[sel].name)}</button><button class="btn" data-close>Huỷ</button></div>`);
+      <div class="cp-grid">${gridHtml}</div>
+      <div class="row"><button class="btn primary" id="cpOk">Chọn ${esc(curC.name)}</button><button class="btn" data-close>Huỷ</button></div>`);
     const box = $('#modalBox');
-    box.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', () => { sel = +b.dataset.ch; emo = 'idle'; draw(); }));
-    box.querySelectorAll('[data-emo]').forEach((b) => b.addEventListener('click', () => { emo = b.dataset.emo; draw(); }));
+    if (keepScroll) box.scrollTop = prevScroll;
+    box.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', () => { sel = +b.dataset.ch; emo = 'idle'; draw(true); }));
+    box.querySelectorAll('[data-emo]').forEach((b) => b.addEventListener('click', () => { emo = b.dataset.emo; draw(true); }));
     $('#cpOk').addEventListener('click', () => { closeModal(); onPick(sel); });
   };
   draw();
@@ -1147,6 +1202,12 @@ function openModal(html) {
 }
 function closeModal() { $('#modal').classList.add('hidden'); }
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) {
+    e.preventDefault();
+    closeModal();
+  }
+});
 
 // ---------- vẽ toàn bộ ----------
 function render() {
@@ -1242,12 +1303,14 @@ async function play(events, fin) {
         if (fast) break;
         await showPile(e.cost, { dur: ANIM.buyout, onMid: () => coins(boardXY(), cardXY(e.from), 10) });
         break;
-      case 'fest':
+      case 'fest': {
+        const M = curMapMeta();
         BOARD.forEach((_, k) => renderTile(k, fin));   // ô lễ hội cũ (nếu có) cũng được gỡ bảng ngay
         if (fast) break;
         sfx.upgrade(); burst(tileXY(e.tile), '#ff5fa2', 20); G?.fireworks?.(e.tile);
-        await banner(`🎆 LỄ HỘI ×${e.mult}`, BOARD[e.tile].name, '#e0267a', ANIM.fest);
+        await banner(`${M.festivalIcon} ${M.festivalName.toUpperCase()} ×${e.mult}`, BOARD[e.tile].name, '#e0267a', ANIM.fest);
         break;
+      }
       case 'fee':
         if (fast) break;
         sfx.pay();
@@ -1255,6 +1318,7 @@ async function play(events, fin) {
         break;
       case 'demolish': case 'burn': {
         if (fast) break;
+        const M = curMapMeta();
         const el = bldEls[e.tile], xy = tileXY(e.tile), burn = e.t === 'burn';
         el?.classList.add(burn ? 'on-fire' : 'boom');
         if (G) { if (burn) G.fxBurn(e.tile, true); else G.fxShake(e.tile, 500); }
@@ -1262,8 +1326,8 @@ async function play(events, fin) {
         burst(xy, burn ? '#ff7a1a' : '#8a7a70', 22); sfx.pay();
         // phá nhà: rung 0,5s rồi sụp xuống, gạch đá văng, bụi tung
         if (!burn) setTimeout(() => { el?.classList.remove('boom'); collapse(e.tile, fin.players[e.from].color, 600); }, 500);
-        const lv = burn ? (e.lvl ? `còn nhà cấp ${e.lvl}` : 'còn đất trống') : `${fin.players[e.from].name} mất nhà`;
-        await banner(burn ? '🔥 ĐỐT NHÀ' : '💥 PHÁ NHÀ', `${BOARD[e.tile].name} · ${lv}`, burn ? '#e8590c' : '#5b4b45', ANIM[e.t] - 200);
+        const lv = burn ? (e.lvl ? `còn ${M.houseLabel} cấp ${e.lvl}` : `còn ${M.landTitle.toLowerCase()}`) : `${fin.players[e.from].name} mất ${M.houseLabel}`;
+        await banner(burn ? (activeMap === 'cosmos' ? '🔥 BÃO MẶT TRỜI' : '🔥 ĐỐT NHÀ') : (activeMap === 'cosmos' ? '💥 MƯA THIÊN THẠCH' : '💥 PHÁ NHÀ'), `${BOARD[e.tile].name} · ${lv}`, burn ? '#e8590c' : '#5b4b45', ANIM[e.t] - 200);
         el?.classList.remove('on-fire', 'boom');
         if (G && burn) G.fxBurn(e.tile, false);
         break;
@@ -1289,16 +1353,17 @@ async function play(events, fin) {
       }
       case 'bonus': {
         if (fast) break;
+        const M = curMapMeta();
         const what = {
-          upgrade: () => `${BOARD[e.tile].name} lên ${e.lvl >= 4 ? 'Khách sạn' : `nhà cấp ${e.lvl}`} miễn phí`,
+          upgrade: () => `${BOARD[e.tile].name} lên ${e.lvl >= 4 ? M.hotelLabel : `${M.houseLabel} cấp ${e.lvl}`} miễn phí`,
           cash: () => `Thêm ${fmtFull(e.amount)}`,
-          card: () => 'Nhận 1 thẻ cứu hộ',
-          fly: () => 'Vé bay miễn phí lượt sau',
+          card: () => `Nhận 1 ${M.cardEscape}`,
+          fly: () => `Lượt ${M.flyVerb} miễn phí lượt sau`,
         }[e.kind]();
         sfx.upgrade();
         if (e.kind === 'cash') setTimeout(() => coins(boardXY(), cardXY(e.pid), 12), 400);
         if (e.kind === 'upgrade') burst(tileXY(e.tile), '#ffc531', 18);
-        await banner('🎁 THƯỞNG XUẤT PHÁT', what, '#f08c00', ANIM.bonus);
+        await banner(`🎁 THƯỞNG ${M.startName.toUpperCase()}`, what, '#f08c00', ANIM.bonus);
         break;
       }
       case 'mono':
@@ -1351,14 +1416,14 @@ function showWin() {
   sfx.win();
   confetti();
   const ranking = S.players.map((p, i) => i).sort((a, b) => netWorth(S, b) - netWorth(S, a));
-  let h = `<div class="win-big">${ico('🏆', 'wi')}</div><h3 style="justify-content:center"><span class="av" style="--c:${w.color}">${avatar(S.winner)}</span> ${esc(w.name)} chiến thắng!</h3><p class="center muted">${WIN_LABEL[S.winReason]}</p><table class="rtable">`;
+  let h = `<div class="win-big">${ico('🏆', 'wi')}</div><h3 style="justify-content:center"><span class="av" style="--c:${w.color}">${avatar(S.winner)}</span> ${esc(w.name)} chiến thắng!</h3><p class="center muted">${winLabelOf(S.map, S.winReason)}</p><table class="rtable">`;
   ranking.forEach((i, k) => { const p = S.players[i]; h += `<tr><td>${k + 1}. <span class="av sm" style="--c:${p.color}">${avatar(i)}</span> ${esc(p.name)}${p.out ? ' 💥' : ''}</td><td>${fmtFull(netWorth(S, i))}</td></tr>`; });
   h += '</table><div class="menu-list">';
   if (mode === 'local') h += '<button class="btn primary wide" id="wAgain">🔁 Ván mới</button>';
   else if (lobbyInfo?.host) h += '<button class="btn primary wide" id="wRematch">🔁 Chơi lại phòng này</button>';
   h += '<button class="btn wide" data-close>Xem lại bàn cờ</button><button class="btn ghost wide" id="wHome" style="background:var(--paper2)">🏠 Trang chủ</button></div>';
   openModal(h);
-  $('#wAgain')?.addEventListener('click', () => { closeModal(); startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit); });
+  $('#wAgain')?.addEventListener('click', () => { closeModal(); startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map); });
   $('#wRematch')?.addEventListener('click', () => { closeModal(); net.send({ t: 'rematch' }); });
   $('#wHome').addEventListener('click', () => { closeModal(); goHome(); });
 }
@@ -1380,6 +1445,7 @@ function confetti() {
 let festIntro = false;
 function enterGame(state) {
   S = state;
+  applyActiveMap(state.map || 'vn', { autoTheme: true });
   stateAt = Date.now();
   winShown = state.phase === 'over';
   queue.length = 0; busy = false;
@@ -1422,11 +1488,11 @@ class LocalCtl {
   }
   stop() { clearTimeout(this.t); }
 }
-function startLocal(players, timeLimit) {
+function startLocal(players, timeLimit, map = $('#localMap')?.value || 'vn') {
   festIntro = true;
   ctl?.stop?.();
   mode = 'local';
-  const s = newGame(players, { timeLimit });
+  const s = newGame(players, { timeLimit, map: normMap(map) });
   ctl = new LocalCtl(s);
   enterGame(structuredClone(s));
   store.set('ctp_local', s);
@@ -1472,10 +1538,40 @@ $('#localPlayers').addEventListener('click', (e) => {
   const bt = e.target.closest('[data-bot]'), rm = e.target.closest('[data-rm]'), add = e.target.closest('[data-add]');
   if (bt) { const [i, v] = bt.dataset.bot.split(':'); setup[+i].bot = v === '1'; }
   else if (rm) setup.splice(+rm.dataset.rm, 1);
-  else if (add && setup.length < 4) setup.push({ name: `Máy ${setup.length}`, bot: true, char: [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !setup.some((q) => q.char === c)) ?? 0 });
+  else if (add && setup.length < 4) {
+    const pool = activeMap === 'cosmos' && CHARACTERS.length >= 8 ? [4, 5, 6, 7, 0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6, 7];
+    setup.push({ name: `Máy ${setup.length}`, bot: true, char: pool.find((c) => !setup.some((q) => q.char === c)) ?? 0 });
+  }
   else return;
   store.set('ctp_setup', setup); renderSetup();
 });
+// chọn bản đồ (chơi máy & mặc định khi tạo phòng online)
+function setLocalMap(m, autoTheme = false) {
+  const id = normMap(m);
+  if ($('#localMap')) $('#localMap').value = id;
+  store.set('ctp_map', id);
+  $('#mapSeg')?.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.map === id));
+  applyActiveMap(id, { autoTheme });
+  if (autoTheme && CHARACTERS.length >= 8 && setup.length) {
+    const allRoyal = setup.every((p, i) => charOf(p, i) < 4);
+    const allCosmic = setup.every((p, i) => charOf(p, i) >= 4);
+    if (id === 'cosmos' && allRoyal) {
+      setup.forEach((p, i) => { p.char = 4 + (charOf(p, i) % 4); });
+      store.set('ctp_setup', setup);
+      renderSetup();
+    } else if (id === 'vn' && allCosmic) {
+      setup.forEach((p, i) => { p.char = charOf(p, i) % 4; });
+      store.set('ctp_setup', setup);
+      renderSetup();
+    }
+  }
+}
+$('#mapSeg')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-map]'); if (!b) return;
+  setLocalMap(b.dataset.map, true);
+});
+setLocalMap(store.get('ctp_map', 'vn'), false);
+
 // chọn thời gian ván
 $('#timeSeg').addEventListener('click', (e) => {
   const b = e.target.closest('[data-t]'); if (!b) return;
@@ -1483,10 +1579,18 @@ $('#timeSeg').addEventListener('click', (e) => {
   $('#timeSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
 });
 (() => { const t = store.get('ctp_time', 60); const b = $(`#timeSeg [data-t="${t}"]`); if (b) b.click(); })();
-$('#btnRules').onclick = () => openModal(`<h3>📜 Luật chơi</h3><div class="rules-body">${$('#rulesTpl').innerHTML}</div><button class="btn wide" data-close>Đã hiểu</button>`);
+function openRulesModal(fromMenu = false) {
+  openModal(`<h3>📜 Luật chơi</h3><div class="rules-body">${$('#rulesTpl').innerHTML}</div>${
+    fromMenu
+      ? '<div class="row opt-rules-foot"><button type="button" class="btn" id="rBackOpt">← Quay lại tùy chọn</button><button type="button" class="btn primary" data-close>Đã hiểu</button></div>'
+      : '<button class="btn wide" data-close>Đã hiểu</button>'
+  }`);
+  $('#rBackOpt')?.addEventListener('click', openMenu);
+}
+$('#btnRules').onclick = () => openRulesModal(false);
 $('#btnStartLocal').onclick = () => {
   const players = setup.map((p, i) => ({ name: p.name.trim() || `Người ${i + 1}`, bot: p.bot, char: p.char }));
-  startLocal(players, +$('#localTime').value);
+  startLocal(players, +$('#localTime').value, $('#localMap')?.value || 'vn');
 };
 $('#btnResume').onclick = resumeLocal;
 
@@ -1504,7 +1608,7 @@ const netHandlers = {
 };
 function hostRoom(name, restore) {
   net?.close();
-  net = new HostNet(netHandlers, { name, restore, char: store.get('ctp_char', 0) });
+  net = new HostNet(netHandlers, { name, restore, char: store.get('ctp_char', 0), map: store.get('ctp_map', 'vn') });
   store.set('ctp_room', { host: true });
 }
 function joinRoom(code, name) {
@@ -1547,12 +1651,16 @@ function onNetMsg(m) {
       if (m.text) toast(m.text);
       dropNet();
       lobbyInfo = null; S = null; mode = null;
+      applyActiveMap($('#localMap')?.value || 'vn', { autoTheme: true });
       showScreen('home');
       break;
   }
 }
 function renderLobby() {
   const L = lobbyInfo;
+  const rMap = normMap(L.map);
+  const M = mapMeta(rMap);
+  applyActiveMap(rMap, { autoTheme: true });
   $('#roomCode').textContent = L.code;
   $('#seatList').innerHTML = L.seats.map((s, i) => `
     <div class="prow">
@@ -1562,8 +1670,11 @@ function renderLobby() {
       <span class="tag ${s.bot ? '' : s.online ? 'on' : 'off'}">${s.bot ? '🤖 máy' : s.online ? 'online' : 'offline'}</span>
       ${L.host && i !== L.you ? `<button class="xbtn" data-kick="${i}" title="Mời ra">✕</button>` : ''}
     </div>`).join('');
+  const metaEl = $('#lobbyMeta');
+  if (metaEl) metaEl.innerHTML = `<span>🗺️ Bản đồ: <b>${M.icon} ${esc(M.name)}</b></span><span>⏱ <b>${L.timeLimit || 60} phút</b></span>`;
   $('#hostCtl').classList.toggle('hidden', !L.host);
   $('#btnStartOnline').classList.toggle('hidden', !L.host);
+  if ($('#onMap')) $('#onMap').value = rMap;
   $('#onTime').value = String(L.timeLimit || 60);
   $('#btnAddBot').disabled = L.seats.length >= 4;
   $('#btnStartOnline').disabled = L.seats.length < 2;
@@ -1583,11 +1694,12 @@ $('#seatList').addEventListener('click', (e) => {
   const k = e.target.closest('[data-kick]'); if (k) net.send({ t: 'kick', seat: +k.dataset.kick });
 });
 $('#btnAddBot').onclick = () => net.send({ t: 'addBot' });
+$('#onMap')?.addEventListener('change', () => net.send({ t: 'settings', map: $('#onMap').value }));
 $('#onTime').onchange = () => net.send({ t: 'settings', timeLimit: +$('#onTime').value });
 $('#btnStartOnline').onclick = () => net.send({ t: 'start' });
 $('#btnLeaveLobby').onclick = () => {
   if (net?.isHost && !confirm('Rời phòng sẽ đóng phòng của mọi người. Tiếp tục?')) return;
-  net?.send({ t: 'leave' }); dropNet(); lobbyInfo = null; showScreen('home');
+  net?.send({ t: 'leave' }); dropNet(); lobbyInfo = null; applyActiveMap($('#localMap')?.value || 'vn', { autoTheme: true }); showScreen('home');
 };
 $('#btnCopyLink').onclick = async () => {
   try { await navigator.clipboard.writeText(inviteLink()); toast('Đã sao chép link mời'); } catch { prompt('Sao chép link này:', inviteLink()); }
@@ -1618,31 +1730,219 @@ $('#chatForm').addEventListener('submit', (e) => {
   $('#chatIn').value = '';
 });
 
-// ===== Menu trong ván =====
+// ===== Menu / Cài đặt trong ván =====
+const OPT_THEMES_3D = [
+  { key: 'midnight', short: 'Dạ Khúc', full: 'Dạ Khúc Huyền Quang', thumb: 'skin/art/thumb_midnight.webp', a: '#f2b857', b: '#5280ff', bg: 'linear-gradient(135deg,#131836,#2a2158)' },
+  { key: 'sakura', short: 'Bạch Anh Đào', full: 'Bạch Anh Đào', thumb: 'skin/art/thumb_sakura.webp', a: '#f08bb2', b: '#ffd984', bg: 'linear-gradient(135deg,#2b1224,#62264e)' },
+  { key: 'wood', short: 'Hoàng Kim', full: 'Hoàng Kim Sơn Mài', thumb: 'skin/art/thumb_wood.webp', a: '#ecc054', b: '#b83226', bg: 'linear-gradient(135deg,#260e09,#6b2816)' },
+  { key: 'ocean', short: 'Hải Vực', full: 'Hải Vực Tinh Lam', thumb: 'skin/art/thumb_ocean.webp', a: '#5ce0e6', b: '#f4c868', bg: 'linear-gradient(135deg,#081c2b,#14536b)' },
+  { key: 'cosmos', short: 'Vũ Trụ', full: 'Tinh Không Vũ Trụ', thumb: 'skin/art/thumb_cosmos.webp', a: '#76f2ff', b: '#a875ff', bg: 'linear-gradient(135deg,#090d22,#241d5c)' },
+];
+const OPT_THEMES_WEB = [
+  { key: 'sakura', short: 'Anh Đào', full: 'Hoa anh đào', a: '#f08bb2', b: '#ffd6ec', bg: 'linear-gradient(135deg,#4d1b3b,#c95f97)' },
+  { key: 'lantern', short: 'Đèn Lồng', full: 'Phố đèn lồng', a: '#f5c258', b: '#7c4dff', bg: 'linear-gradient(135deg,#1c0f33,#5a2c6b)' },
+  { key: 'halong', short: 'Hạ Long', full: 'Vịnh Hạ Long', a: '#58d4e8', b: '#3fa876', bg: 'linear-gradient(135deg,#10384e,#2e8f7d)' },
+];
+const OPT_ICONS = {
+  gear: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h11m4 0h1"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  close: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>',
+  check: '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M3 8.4l3.2 3.2L13 4.8"/></svg>',
+  music: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10 4.5v9.8a3.2 3.2 0 1 0 2 3V8.7l7-1.4v5a3.2 3.2 0 1 0 2 3V3.2L10 4.5z"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
+  fs: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 4h6v2.2H6.2V10H4V4zm10 0h6v6h-2.2V6.2H14V4zM4 14h2.2v3.8H10V20H4v-6zm13.8 0H20v6h-6v-2.2h3.8V14z"/></svg>',
+  rules: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v2h8V7H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7.5 5.2v13.6c0 .9 1 1.4 1.8.9l10.2-6.8c.7-.4.7-1.4 0-1.8L9.3 4.3c-.8-.5-1.8 0-1.8.9z"/></svg>',
+  restart: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.34-5.66L20 8.7M20 4v4.7h-4.7"/></svg>',
+  home: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3.2 3 10.6V12h2v8h5.5v-5.5h3V20H19v-8h2v-1.4L12 3.2z"/></svg>',
+};
+
+function syncOptSwitch(sel, on, onTxt, offTxt) {
+  const el = $(sel);
+  if (!el) return;
+  el.classList.toggle('on', !!on);
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  const sub = el.querySelector('.opt-ctrl-sub');
+  if (sub) sub.textContent = on ? onTxt : offTxt;
+}
+function syncOptThemeUI(activeKey) {
+  const box = $('#modalBox');
+  if (!box || !box.querySelector('.opt-modal')) return;
+  const list = IS_APP ? OPT_THEMES_3D : OPT_THEMES_WEB;
+  const cur = list.find((t) => t.key === activeKey) || list[0];
+  box.querySelectorAll('[data-opt-theme]').forEach((b) => {
+    const on = b.dataset.optTheme === cur.key;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const nm = $('#optThemeName');
+  if (nm) nm.textContent = cur.full;
+}
+async function getFullscreenState() {
+  try { const w = window.__TAURI__?.window?.getCurrentWindow?.(); if (w) return !!(await w.isFullscreen()); } catch {}
+  return !!document.fullscreenElement;
+}
+async function paintOptFs(known) {
+  if (!$('#optFs')) return;
+  const on = typeof known === 'boolean' ? known : await getFullscreenState();
+  syncOptSwitch('#optFs', on, 'Đang bật', 'Cửa sổ');
+}
+async function toggleOptFullscreen() {
+  const next = !(await getFullscreenState());
+  try {
+    const w = window.__TAURI__?.window?.getCurrentWindow?.();
+    if (w) { await w.setFullscreen(next); await paintOptFs(); return; }
+  } catch {}
+  try {
+    if (next && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else if (!next && document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+  } catch {}
+  await paintOptFs();
+}
+document.addEventListener('fullscreenchange', () => { paintOptFs(!!document.fullscreenElement); });
+
 function goHome() {
   ctl?.stop?.();
   if (mode === 'online' && net) { net.send({ t: 'leave' }); dropNet(); }
   S = null; mode = null; lobbyInfo = null;
   closeModal();
+  applyActiveMap($('#localMap')?.value || 'vn', { autoTheme: true });
   refreshHome();
   showScreen('home');
 }
-$('#btnMenu').onclick = () => {
-  const h = `<h3>☰ Menu</h3><div class="menu-list">
-    <button class="btn wide" data-close>▶ Chơi tiếp</button>
-    <button class="btn wide" id="mTheme">🎨 Đổi giao diện (sang ${THEME_NAME[THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]]})</button>
-    ${mode === 'local' ? '<button class="btn wide" id="mNew">🔁 Ván mới (cùng người chơi)</button><button class="btn ghost wide" id="mHome" style="background:var(--paper2)">💾 Lưu và về trang chủ</button>'
-      : `<button class="btn wide" id="mInvite">🔗 Sao chép link mời xem</button><button class="btn primary wide" id="mHome">🚪 ${net?.isHost ? 'Đóng phòng' : 'Rời phòng (máy sẽ đánh thay)'}</button>`}
-    </div>`;
+function openMenu() {
+  const isOnline = mode === 'online';
+  const themes = IS_APP ? OPT_THEMES_3D : OPT_THEMES_WEB;
+  const curKey = IS_APP ? (document.documentElement.dataset.td || 'midnight') : theme;
+  const curTheme = themes.find((t) => t.key === curKey) || themes[0];
+  const mapBadge = activeMap === 'cosmos' ? '🚀 Hệ Mặt Trời' : '🇻🇳 Việt Nam';
+  const modeBadge = isOnline ? 'Online' : 'Chơi với máy';
+  const fsInitial = !!document.fullscreenElement;
+
+  const themeCards = themes.map((t) => {
+    const on = t.key === curTheme.key;
+    return `<button type="button" class="opt-th${on ? ' on' : ''}" data-opt-theme="${t.key}" aria-pressed="${on}" title="${esc(t.full)}" style="--th-a:${t.a};--th-b:${t.b}">
+      <span class="opt-th-art" style="background:${t.bg}">
+        ${IS_APP && t.thumb ? `<img src="${t.thumb}" alt="${esc(t.short)}" draggable="false">` : ''}
+        <span class="opt-th-sheen"></span>
+        <span class="opt-th-check">${OPT_ICONS.check}</span>
+      </span>
+      <span class="opt-th-name">${esc(t.short)}</span>
+    </button>`;
+  }).join('');
+
+  const h = `<div class="opt-modal">
+    <div class="opt-head">
+      <div class="opt-head-left">
+        <span class="opt-ico-badge">${OPT_ICONS.gear}</span>
+        <div class="opt-title-wrap">
+          <h3 class="opt-title">Cài đặt &amp; Tùy chọn</h3>
+          <div class="opt-badges">
+            <span class="opt-pill opt-pill-map">${mapBadge}</span>
+            <span class="opt-pill opt-pill-mode"><i class="opt-dot${isOnline ? ' live' : ''}"></i>${modeBadge}</span>
+            ${isOnline ? '<button type="button" class="opt-pill opt-pill-link" id="mInvite">🔗 Link mời</button>' : ''}
+          </div>
+        </div>
+      </div>
+      <button type="button" class="opt-close" data-close aria-label="Đóng" title="Đóng (Esc)">${OPT_ICONS.close}</button>
+    </div>
+
+    <div class="opt-body">
+      <section class="opt-sec">
+        <div class="opt-sec-head">
+          <span class="opt-sec-label">${IS_APP ? 'Bối cảnh &amp; Sân đấu 3D' : 'Giao diện bàn cờ'}</span>
+          <span class="opt-sec-val" id="optThemeName">${esc(curTheme.full)}</span>
+        </div>
+        <div class="opt-th-grid${IS_APP ? '' : ' opt-th-grid--3'}">${themeCards}</div>
+      </section>
+
+      <section class="opt-sec">
+        <div class="opt-sec-head">
+          <span class="opt-sec-label">Điều khiển nhanh</span>
+        </div>
+        <div class="opt-ctrl-grid">
+          <button type="button" class="opt-ctrl${musicOn ? ' on' : ''}" id="optMusic" aria-pressed="${musicOn}">
+            <span class="opt-ctrl-ic">${OPT_ICONS.music}</span>
+            <span class="opt-ctrl-txt"><b>Nhạc nền</b><small class="opt-ctrl-sub">${musicOn ? 'Đang bật' : 'Đang tắt'}</small></span>
+            <span class="opt-sw" aria-hidden="true"><i></i></span>
+          </button>
+          <button type="button" class="opt-ctrl${soundOn ? ' on' : ''}" id="optSound" aria-pressed="${soundOn}">
+            <span class="opt-ctrl-ic">${OPT_ICONS.sound}</span>
+            <span class="opt-ctrl-txt"><b>Âm thanh</b><small class="opt-ctrl-sub">${soundOn ? 'Đang bật' : 'Đang tắt'}</small></span>
+            <span class="opt-sw" aria-hidden="true"><i></i></span>
+          </button>
+          <button type="button" class="opt-ctrl${fsInitial ? ' on' : ''}" id="optFs" aria-pressed="${fsInitial}">
+            <span class="opt-ctrl-ic">${OPT_ICONS.fs}</span>
+            <span class="opt-ctrl-txt"><b>Toàn màn hình</b><small class="opt-ctrl-sub">${fsInitial ? 'Đang bật' : 'Cửa sổ'}</small></span>
+            <span class="opt-sw" aria-hidden="true"><i></i></span>
+          </button>
+          <button type="button" class="opt-ctrl opt-ctrl-act" id="optRules">
+            <span class="opt-ctrl-ic">${OPT_ICONS.rules}</span>
+            <span class="opt-ctrl-txt"><b>Luật chơi</b><small class="opt-ctrl-sub">Xem hướng dẫn</small></span>
+            <span class="opt-ctrl-arrow" aria-hidden="true">${OPT_ICONS.chevron}</span>
+          </button>
+        </div>
+      </section>
+
+      <footer class="opt-footer">
+        <button type="button" class="opt-btn opt-btn-resume" id="mResume" data-close>${OPT_ICONS.play}<span>Tiếp tục ván đấu</span></button>
+        <div class="opt-footer-row${isOnline ? ' opt-footer-row--single' : ''}">
+          ${!isOnline
+            ? `<button type="button" class="opt-btn opt-btn-slate" id="mNew">${OPT_ICONS.restart}<span>Ván mới</span></button>
+               <button type="button" class="opt-btn opt-btn-home" id="mHome">${OPT_ICONS.home}<span>Lưu &amp; Về trang chủ</span></button>`
+            : `<button type="button" class="opt-btn opt-btn-home opt-btn-full" id="mHome">${OPT_ICONS.home}<span>Rời phòng / Về trang chủ</span></button>`}
+        </div>
+      </footer>
+    </div>
+  </div>`;
+
   openModal(h);
-  $('#mNew')?.addEventListener('click', () => { if (confirm('Bỏ ván hiện tại và chơi ván mới?')) { closeModal(); startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit); } });
-  $('#mInvite')?.addEventListener('click', () => $('#btnCopyLink').click());
-  $('#mTheme').addEventListener('click', () => { applyTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]); closeModal(); });
-  $('#mHome').addEventListener('click', () => { if (mode === 'local' || confirm(net?.isHost ? 'Đóng phòng? Ván sẽ kết thúc với mọi người.' : 'Rời phòng? Máy sẽ chơi thay bạn.')) goHome(); });
-};
+
+  const box = $('#modalBox');
+  box.querySelectorAll('.opt-th-art img').forEach((img) => {
+    img.addEventListener('error', () => { img.style.display = 'none'; }, { once: true });
+  });
+  box.querySelectorAll('[data-opt-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.optTheme;
+      if (IS_APP) {
+        if (typeof globalThis.__tdSetTheme === 'function') globalThis.__tdSetTheme(k, false);
+        else {
+          document.documentElement.dataset.td = k;
+          store.set('ctp_td_theme', k);
+          window.__td3d?.setTheme?.(k);
+        }
+      } else {
+        applyTheme(k);
+      }
+      syncOptThemeUI(k);
+    });
+  });
+  $('#optMusic')?.addEventListener('click', () => { toggleMusic(); });
+  $('#optSound')?.addEventListener('click', () => { toggleSound(); if (soundOn) sfx.turn(); });
+  $('#optFs')?.addEventListener('click', () => { toggleOptFullscreen(); });
+  $('#optRules')?.addEventListener('click', () => { openRulesModal(true); });
+  $('#mInvite')?.addEventListener('click', () => { $('#btnCopyLink')?.click(); });
+  $('#mNew')?.addEventListener('click', () => {
+    if (S && confirm('Bỏ ván hiện tại và chơi ván mới?')) {
+      closeModal();
+      startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map);
+    }
+  });
+  $('#mHome')?.addEventListener('click', () => {
+    if (mode === 'local' || confirm(net?.isHost ? 'Đóng phòng? Ván sẽ kết thúc với mọi người.' : 'Rời phòng? Máy sẽ chơi thay bạn.')) goHome();
+  });
+  paintOptFs();
+}
+$('#btnMenu').onclick = openMenu;
 const SOUND_ON = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
 const SOUND_OFF = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.3 3 2.6-2.6-1.4-1.4-2.6 2.6-2.6-2.6-1.4 1.4 2.6 2.6-2.6 2.6 1.4 1.4 2.6-2.6 2.6 2.6 1.4-1.4z"/></svg>';
-const paintSound = () => { $('#btnSound').innerHTML = soundOn ? SOUND_ON : SOUND_OFF; };
+const paintSound = () => {
+  $('#btnSound').innerHTML = soundOn ? SOUND_ON : SOUND_OFF;
+  $('#btnSound').classList.toggle('off', !soundOn);
+  syncOptSwitch('#optSound', soundOn, 'Đang bật', 'Đang tắt');
+};
+function toggleSound() { soundOn = !soundOn; store.set('ctp_sound', soundOn); paintSound(); }
 
 // ===== Nhạc nền =====
 const MUSIC_SVG = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9 4.5v9.9A3.2 3.2 0 1 0 11 17.4V8.6l7-1.4v5.2a3.2 3.2 0 1 0 2 3V3z"/>';
@@ -1653,6 +1953,7 @@ function paintMusic() {
   $('#btnMusic').classList.toggle('off', !musicOn);
   $('#btnMusicHome').textContent = `🎵 Nhạc: ${musicOn ? 'Bật' : 'Tắt'}`;
   $('#btnMusicHome').classList.toggle('on', musicOn);
+  syncOptSwitch('#optMusic', musicOn, 'Đang bật', 'Đang tắt');
 }
 function syncMusic() { if (musicOn && !document.hidden) music.start(); else music.stop(); }
 function toggleMusic() { musicOn = !musicOn; store.set('ctp_music', musicOn); paintMusic(); syncMusic(); }
@@ -1667,7 +1968,7 @@ document.addEventListener('visibilitychange', syncMusic);
 // trình duyệt chỉ cho phát âm thanh sau thao tác đầu tiên của người dùng
 document.addEventListener('pointerdown', syncMusic, { once: true });
 document.addEventListener('keydown', syncMusic, { once: true });
-$('#btnSound').onclick = () => { soundOn = !soundOn; store.set('ctp_sound', soundOn); paintSound(); };
+$('#btnSound').onclick = toggleSound;
 
 // ===== Giao diện (theme) =====
 const THEMES = ['sakura', 'lantern', 'halong'];
@@ -1680,6 +1981,7 @@ function applyTheme(t) {
   store.set('ctp_theme', theme);
   document.querySelectorAll('.theme-btn').forEach((b) => b.classList.toggle('on', b.dataset.theme === theme));
   document.querySelector('meta[name="theme-color"]').content = { sakura: '#f7c6e0', lantern: '#2a1747', halong: '#8fd3ff' }[theme];
+  if (!IS_APP) syncOptThemeUI(theme);
 }
 document.querySelectorAll('.theme-btn').forEach((b) => b.addEventListener('click', () => applyTheme(b.dataset.theme)));
 

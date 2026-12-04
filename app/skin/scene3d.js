@@ -1,54 +1,135 @@
-// Bộ vẽ 3D bản app (Three.js r170) — kiểu sa bàn đồ chơi (diorama · stroked toon): toon 4 bậc + viền mực mảnh,
-// camera ¾ ống kính dài có xoay tự do (giới hạn) + đặt lại, phông tranh vẽ + mặt hồ gương soi bóng bàn cờ.
-// Mọi mô hình đều tự dựng (bàn cờ bằng mã ở d3/board.js; nhân vật + công trình bằng script Blender ở app/tools/blender).
-// app.js chỉ gọi các hàm xuất ra ở cuối file; luật chơi không phụ thuộc vào file này.
-import { THREE, ctx, W, TH, tp, setMaxAni, loadFonts, OUTLINE } from './d3/core.js';
+// Bộ vẽ 3D bản app (Three.js r170) — phong cách WLOP (GhostBlade painterly PBR · rim light hoàng kim · ánh sáng kịch tính):
+// ACES Filmic tone mapping + môi trường phản chiếu IBL + 3-point + rim backlight + mặt hồ gương soi bóng sàn đấu.
+import { THREE, ctx, W, TH, tp, setMaxAni, loadFonts, createWlopEnv, wlopUniforms } from './d3/core.js';
+import { createPainterlyPass } from './d3/painterly.js';
 import { THEMES, themeOf } from './d3/themes.js';
-import { buildBackdrop, setBackdropTheme, updateBackdrop } from './d3/backdrop.js';
+import { buildBackdrop, setBackdropTheme, updateBackdrop, warmBackdropTextures } from './d3/backdrop.js';
 import * as B from './d3/board.js';
 import * as P from './d3/pieces.js';
-import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 
 export function webglOK() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
 }
 
-let renderer, scene, camera, clock, raycaster, host, effect;
-let hemi, key, fill;
+let renderer, scene, camera, clock, raycaster, host, painterly;
+let hemi, key, rim, fill;
 let stageEl = null, mode = 'home';
+let appliedTheme = null;
+let lastSizeW = 0, lastSizeH = 0, lastPR = 0;
+let shadersCompiled = false;
+let shaderCompileInFlight = false;
+let shaderCompileStartAt = 0;
+const shaderThemeWarmed = new Set();
+let pendingFirstGameFrame = false;
+let pendingStartT0 = 0;
+let bgPausedUntil = 0;
+let prewarmActive = false;
+let prewarmDirty = false;
+let bgTrickleStarted = false;
+const envCache = new Map();
+
+function ensurePerf() {
+  if (typeof window === 'undefined') return null;
+  const dbg = (window.__tdDebug = window.__tdDebug || {});
+  if (!dbg.perf) {
+    dbg.perf = {
+      prewarmed: false,
+      shadersCompiled: false,
+      initMs: 0,
+      boardBuildMs: 0,
+      tileDraws: 0,
+      tileSkips: 0,
+      courtBuildMs: 0,
+      standeeLoadMs: 0,
+      standeeLoadedCount: 0,
+      standeePrewarmedIds: [],
+      houseGlbsLoaded: 0,
+      lastStartClickAt: 0,
+      lastStartClickHandlerMs: 0,
+      lastStartMs: 0,
+      startCount: 0,
+      activeTheme: 'midnight',
+      activeMap: 'vn',
+    };
+  }
+  return dbg.perf;
+}
+
+const nextFrame = () => new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 16)));
+const idleSlice = (delayMs = 0) => new Promise((resolve) => {
+  const kick = () => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => resolve(), { timeout: 120 });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  };
+  if (delayMs > 0) setTimeout(kick, delayMs);
+  else kick();
+});
+const rimWorldDir = new THREE.Vector3(-0.45, 0.55, -0.72).normalize();
+const _tmpDir = new THREE.Vector3();
+const _tmpVec = new THREE.Vector3();
+const _tmpSize = new THREE.Vector2();
+const DEFAULT_FOV = 33;
+const INSPECT_D = 2.48;
+
+function computePixelRatio(w = innerWidth, h = innerHeight) {
+  const dpr = window.devicePixelRatio || 1;
+  // Native up to 2.0 on HiDPI; crisp 1.5x supersampling on 1x monitors, capped safely at 4K backing pixels for 60 FPS + 4x MSAA.
+  const desired = dpr >= 1.5 ? Math.min(2, dpr) : 1.5;
+  const maxPixels = 3840 * 2160;
+  const px = Math.max(1, (w || 1) * (h || 1));
+  return Math.max(1, Math.min(desired, Math.sqrt(maxPixels / px)));
+}
 
 // ======================= khởi tạo =======================
 export async function init({ stage } = {}) {
+  const tInit0 = performance.now();
+  const pf = ensurePerf();
+  // Khởi động ngay Web Worker giải mã & premultiply 4 nhân vật ngoài luồng chính song song với tạo WebGL & tải font!
+  P.kickstartActiveHeroes();
   stageEl = stage;
   host = document.createElement('canvas');
   host.id = 'gl';
   document.body.prepend(host);
   renderer = new THREE.WebGLRenderer({ canvas: host, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  // vẽ dư điểm ảnh (tối thiểu ×1.75) để viền và quân cờ sắc nét cả trên màn hình thường
-  renderer.setPixelRatio(Math.min(2, Math.max(1.75, devicePixelRatio || 1)));
+  renderer.setPixelRatio(computePixelRatio(innerWidth, innerHeight));
   setMaxAni(Math.min(16, renderer.capabilities.getMaxAnisotropy() || 4));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.16;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setClearColor(0x000000, 0);
-  effect = new OutlineEffect(renderer, { defaultThickness: OUTLINE, defaultColor: [0.153, 0.137, 0.118], defaultAlpha: 1, defaultKeepAlive: true });
+  painterly = createPainterlyPass(renderer);
+
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(26, 1, 0.1, 400);
+  scene.environmentIntensity = 0.85;
+  camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.1, 400);
   camera.layers.enable(B.FX_LAYER);
   clock = new THREE.Clock();
   raycaster = new THREE.Raycaster();
+  ctx.mode = mode;
   Object.assign(ctx, { renderer, scene, camera, project });
 
-  // ánh sáng: nắng chính trên-trái có bóng, trời mát, đèn phụ yếu
-  hemi = new THREE.HemisphereLight('#ffffff', '#888888', 1.3); scene.add(hemi);
-  key = new THREE.DirectionalLight('#fff3e6', 2.2);
-  key.position.set(-6, 14, 8); key.castShadow = true;
+  // Ánh sáng WLOP: 1 đèn nắng chính ấm chếch trên-trái, 1 đèn rim backlight ngược sáng tạo viền hào quang,
+  // 1 hemisphere twilight, và 1 fill nhẹ giữ chi tiết vùng tối.
+  hemi = new THREE.HemisphereLight('#aebeff', '#141028', 1.15); scene.add(hemi);
+  key = new THREE.DirectionalLight('#ffdfaf', 2.05);
+  key.position.set(-7.5, 13.5, 8.0); key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  Object.assign(key.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 2, far: 40 });
-  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 2;
+  Object.assign(key.shadow.camera, { left: -8.2, right: 8.2, top: 8.2, bottom: -8.2, near: 2.5, far: 36 });
+  key.shadow.bias = -0.00028; key.shadow.normalBias = 0.016; key.shadow.radius = 2.6;
   scene.add(key, key.target);
-  fill = new THREE.DirectionalLight('#d8d2ff', 0.55); fill.position.set(10, 6, -6); scene.add(fill);
+
+  rim = new THREE.DirectionalLight('#ffd685', 2.65);
+  rim.position.set(8.0, 9.5, -11.0);
+  scene.add(rim);
+
+  fill = new THREE.DirectionalLight('#6f66d9', 0.58);
+  fill.position.set(10, 5, 7);
+  scene.add(fill);
 
   const g = (name, parent = scene) => { const o = new THREE.Group(); o.name = name; parent.add(o); return o; };
   ctx.groups.board = g('board');
@@ -59,80 +140,367 @@ export async function init({ stage } = {}) {
 
   buildBackdrop(scene);
   await loadFonts();
-  setTheme(ctx.theme);
+  const initTheme = (typeof document !== 'undefined' && document.documentElement?.dataset?.td) || ctx.theme || 'midnight';
+  setTheme(initTheme);
   P.buildDice();
   P.buildMarker();
-  P.preloadModels();
   bindOrbit();
   addEventListener('resize', () => fitCamera());
   fitCamera();
+  syncHidden();
   renderer.setAnimationLoop(loop);
   document.body.classList.add('gl');
+  if (pf) pf.initMs = +(performance.now() - tInit0).toFixed(2);
+  schedulePrewarm();
   return true;
+}
+
+// ======================= làm ấm GPU / shader / standee không chặn luồng chính =======================
+function startCompileShadersAsync() {
+  if (!renderer || !scene || !camera || shaderCompileInFlight) return Promise.resolve();
+  shaderCompileInFlight = true;
+  shaderCompileStartAt = performance.now();
+
+  // Gắn 1 standee nhỏ ẩn để trình biên dịch WebGL làm ấm luôn shader STANDEE_VERT/STANDEE_FRAG (giữ sống trong cache!)
+  const warmHolder = P.getWarmupStandee();
+  if (warmHolder?.mesh && !warmHolder.mesh.parent && ctx.groups.tokens) {
+    warmHolder.mesh.visible = true;
+    ctx.groups.tokens.add(warmHolder.mesh);
+  } else if (warmHolder?.mesh) {
+    warmHolder.mesh.visible = true;
+  }
+
+  // Đồng bộ kích thước RenderTarget trước để tránh cấp phát VRAM khi bấm Bắt đầu
+  const db = renderer.getDrawingBufferSize(_tmpSize);
+  painterly?.resize?.(db.x, db.y);
+
+  // Biên dịch song song trên luồng nền GPU (KHR_parallel_shader_compile) với đúng toneMapping & Linear RT của painterly!
+  let warmRT = null;
+  const prevTM = renderer.toneMapping;
+  const prevRT = renderer.getRenderTarget();
+  let compilePromise;
+  try {
+    if (painterly?.enabled) {
+      warmRT = new THREE.WebGLRenderTarget(2, 2, {
+        type: painterly.state?.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        format: THREE.RGBAFormat,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(warmRT);
+    }
+    if (typeof renderer.compileAsync === 'function') {
+      compilePromise = renderer.compileAsync(scene, camera);
+    } else {
+      renderer.compile(scene, camera);
+      compilePromise = Promise.resolve();
+    }
+  } catch {
+    compilePromise = Promise.resolve();
+  } finally {
+    renderer.setRenderTarget(prevRT);
+    renderer.toneMapping = prevTM;
+  }
+
+  return Promise.resolve(compilePromise).catch(() => {}).finally(() => {
+    warmRT?.dispose();
+    shaderCompileInFlight = false;
+    shadersCompiled = true;
+    shaderThemeWarmed.add(appliedTheme || ctx.theme || 'midnight');
+    const pf = ensurePerf();
+    if (pf) pf.shadersCompiled = true;
+  });
+}
+
+async function runPrewarmPipeline() {
+  if (prewarmActive || !renderer || !scene || !camera) return;
+  prewarmActive = true;
+  const yieldTick = () => (mode === 'game' ? nextFrame() : new Promise((r) => setTimeout(r, 0)));
+  try {
+    do {
+      prewarmDirty = false;
+      // 1) Nhường 1 nhịp ngắn để Trang chủ sơn xong frame đầu
+      await yieldTick();
+
+      // 2) Bắt đầu SONG SONG cả 3 luồng:
+      //    (a) ANGLE GPU compiler thread: compileAsync ngay cho toàn bộ shader nền + bàn cờ + standee!
+      //    (b) Web Worker thread: giải mã & premultiply 4 nhân vật đang chọn ngoài luồng chính (0ms chặn UI)!
+      //    (c) Luồng chính: vẽ 32 ô đất theo từng lô nhẹ <=12ms + 6 mặt xúc xắc (không gọi initTexture tranh GPU)!
+      const curTheme = appliedTheme || ctx.theme || 'midnight';
+      const earlyCompile = (!shadersCompiled || !shaderThemeWarmed.has(curTheme))
+        ? startCompileShadersAsync()
+        : Promise.resolve();
+
+      const activeHeroes = P.getActiveHeroIds();
+      const heroPromises = activeHeroes.map((id) =>
+        P.isStandeeReady(id) ? Promise.resolve(null) : P.prewarmHeroStandee(id, { priority: false, uploadGpu: false })
+      );
+
+      while (B.hasPendingTiles()) {
+        const isGame = mode === 'game';
+        B.paintNextTileBatch(isGame ? 8 : 6, isGame ? 14 : 12, { uploadGpu: false });
+        await yieldTick();
+      }
+
+      while (!P.isDiceSkinReady()) {
+        P.prewarmDiceFace(undefined, { uploadGpu: false, count: 2 });
+        await yieldTick();
+      }
+
+      // Làm ấm texture phụ (hào quang đế, cổng lễ hội)
+      P.prewarmPieceTextures();
+      await yieldTick();
+      B.prewarmGateAssets();
+      await yieldTick();
+
+      // Đợi Worker hoàn tất 4 nhân vật (chạy song song từ lúc init -> thường đã sẵn sàng 0ms!)
+      await Promise.all(heroPromises);
+
+      // Chờ lượt compileAsync đầu xong, rồi biên dịch bổ sung bất kỳ vật liệu GLB môi trường nào vừa tải kịp
+      await earlyCompile;
+      await startCompileShadersAsync();
+      await yieldTick();
+
+      // Đẩy 4 texture nhân vật lên GPU nhẹ nhàng từng cái sau khi compiler rảnh
+      for (let i = 0; i < activeHeroes.length; i++) {
+        await P.prewarmHeroStandee(activeHeroes[i], { priority: false, uploadGpu: true });
+        await yieldTick();
+      }
+      warmBackdropTextures(renderer);
+
+      if (mode === 'home' && !paused && renderer && scene && camera) {
+        // 1 lượt vẽ âm thầm khi canvas #gl đang visibility:hidden -> làm ấm ShadowMap 2048 + Reflector + 3 shader Painterly!
+        // Vì NUM_POINT_LIGHTS cố định = 4, 100% shader PBR trúng cache (không biên dịch lại!) -> chỉ mất ~10-20ms!
+        const savedPos = camera.position.clone();
+        const savedQuat = camera.quaternion.clone();
+        camera.position.copy(camDir(HERO.az, HERO.el)).multiplyScalar(baseD);
+        camera.lookAt(0, 0, 0);
+        camera.updateMatrixWorld();
+        updateBackdrop(0, 0.016, backdropView());
+        B.updateBoard(0, 0.016, performance.now());
+        render();
+        camera.position.copy(savedPos);
+        camera.quaternion.copy(savedQuat);
+        camera.updateMatrixWorld();
+      }
+      const warmHolder = P.getWarmupStandee();
+      if (warmHolder?.mesh) warmHolder.mesh.visible = false;
+
+      const pf = ensurePerf();
+      if (pf) pf.prewarmed = true;
+    } while (prewarmDirty);
+
+    // Nền nhàn rỗi mức ưu tiên thấp: 4 nhân vật còn lại -> 13 nhà GLB (tạm dừng ngay khi người chơi bấm Bắt đầu!)
+    if (!bgTrickleStarted) {
+      bgTrickleStarted = true;
+      runLowPriorityTrickle();
+    }
+  } finally {
+    prewarmActive = false;
+    if (prewarmDirty) schedulePrewarm();
+  }
+}
+
+async function runLowPriorityTrickle() {
+  const waitUntilQuiet = async (delayMs) => {
+    await idleSlice(delayMs);
+    while (performance.now() < bgPausedUntil || paused) {
+      const wait = Math.max(250, bgPausedUntil - performance.now());
+      await new Promise((r) => setTimeout(r, Math.min(wait, 1000)));
+    }
+  };
+
+  // Nạp nốt 4 nhân vật dự bị (cho bảng chọn nhân vật hoặc khi đổi bản đồ)
+  const allHeroes = P.getPreferredHeroIds();
+  for (let i = 0; i < allHeroes.length; i++) {
+    const id = allHeroes[i];
+    if (P.isStandeeReady(id)) continue;
+    await waitUntilQuiet(180);
+    if (P.isStandeeReady(id)) continue;
+    await P.prewarmHeroStandee(id, { priority: false, uploadGpu: true });
+  }
+  P.releaseStandeeScratch();
+
+  // Chờ ổn định (~4s) rồi mới tải nhỏ giọt 13 công trình nhà GLB ở hậu trường (lượt 1 có 0 nhà -> không bao giờ cản khởi động!)
+  await waitUntilQuiet(4000);
+  const houses = P.getHouseGlbNames();
+  for (let i = 0; i < houses.length; i++) {
+    await waitUntilQuiet(320);
+    await P.prewarmHouseGlbByName(houses[i]);
+  }
+}
+
+function schedulePrewarm() {
+  if (!renderer || !scene || !camera) return;
+  if (prewarmActive) {
+    prewarmDirty = true;
+    return;
+  }
+  setTimeout(() => runPrewarmPipeline(), 0);
+}
+
+export function prewarmSetup() {
+  if (!renderer) return;
+  prewarmDirty = true;
+  schedulePrewarm();
+}
+
+export function beginGameTransition(heroIds) {
+  const now = performance.now();
+  bgPausedUntil = now + 3500;
+  const pf = ensurePerf();
+  if (pf) pf.lastStartClickAt = now;
+  if (Array.isArray(heroIds) && heroIds.length) {
+    P.prioritizeHeroes(heroIds);
+  }
 }
 
 // ======================= theme =======================
 export function setTheme(name) {
-  const k = THEMES[name] ? name : 'sakura';
+  const k = THEMES[name] ? name : 'midnight';
+  if (k === appliedTheme) return;
+  appliedTheme = k;
   ctx.theme = k;
+  const pf = ensurePerf();
+  if (pf) pf.activeTheme = k;
   const T = themeOf(k);
   hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2];
   key.color.set(T.key[0]); key.intensity = T.key[1];
+  rim.color.set(T.rim[0]); rim.intensity = T.rim[1];
   fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
-  const ink = new THREE.Color(T.ink);
-  effect.setSize?.(innerWidth, innerHeight);
-  scene.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach((m) => { if (m.userData.outlineParameters?.visible !== false) m.userData.outlineParameters = { ...(m.userData.outlineParameters || {}), color: ink.toArray() }; }); });
-  ctx.ink = ink.toArray();
+  wlopUniforms.uWlopRimCol.value.set(T.rimCol);
+  wlopUniforms.uWlopShadowTint.value.set(T.shadowTint);
+  if (!envCache.has(k)) envCache.set(k, createWlopEnv(renderer, T.envTint));
+  scene.environment = envCache.get(k);
   setBackdropTheme(k, T);
   B.setBoardTheme(T);
-  // viền mực theo theme cho mọi vật liệu tạo sau
-  scene.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach((m) => { if (m.userData.outlineParameters && m.userData.outlineParameters.visible !== false) m.userData.outlineParameters.color = ctx.ink; }); });
+  P.setPiecesTheme?.(T);
+  painterly?.setPreset?.(k === 'cosmos' ? 'cosmos' : 'luxury');
+  if (mode === 'home' && renderer && !shaderThemeWarmed.has(k)) {
+    schedulePrewarm();
+  }
 }
 
-// ======================= camera: góc ¾ chuẩn + xoay tự do có giới hạn =======================
-const HERO = { az: Math.PI / 4, el: 0.72 };            // nhìn từ góc +x+z (Xuất Phát ở gần), cao ~41°: thấy rõ mặt quân cờ, chữ ô vẫn đọc được
-const orbit = { az: 0, el: 0, zoom: 1 };              // độ lệch do người chơi xoay / phóng
-const LIM = { az: 1.05, elMin: 0.3, elMax: 1.22, zMin: 0.62, zMax: 1.3 };
-let viewRect = null, baseD = 26;
+// ======================= camera: xoay tự do 360° · zoom cận cảnh · Inspect nhân vật =======================
+// Góc nhìn tabletop isometric chuẩn AAA (~38.1° pitch, FOV 33°): lấp đầy vùng trung tâm an toàn, nhân vật cao rõ & không cắt mép dưới
+const HERO = { az: Math.PI / 4, el: 0.665 };
+const orbit = { az: 0, el: 0, zoom: 1, inspectZoom: 1 };
+const LIM = { elMin: 0.06, elMax: 1.32, zMin: 0.14, zMax: 1.45, iMin: 0.45, iMax: 2.25 };
+let baseD = 21.5, inspectId = -1;
+const baseOff = { x: 0, y: 0 };
+const curOff = { x: 0, y: 0, appliedX: 0, appliedY: 0, w: 0, h: 0 };
 let followOn = (() => { try { return JSON.parse(localStorage.getItem('ctp_follow') ?? 'true'); } catch { return true; } })();
 export function setFollow(on) { followOn = !!on; try { localStorage.setItem('ctp_follow', JSON.stringify(followOn)); } catch {} }
 export const getFollow = () => followOn;
+export const getInspect = () => inspectId;
+export function inspectPlayer(pid = -1) {
+  const n = P.tokens?.length || 0;
+  if (!n || pid < 0 || pid >= n || P.tokens[pid]?.out) {
+    exitInspect();
+    return -1;
+  }
+  const prev = inspectId;
+  inspectId = pid;
+  ctx.inspectId = pid;
+  orbit.inspectZoom = 1;
+  if (prev < 0) {
+    // Khởi đầu hướng thẳng vào mặt trước tượng nhân vật đang đứng
+    const tk = P.tokens[pid];
+    const wy = tk?.model?.wrap?.rotation?.y ?? (HERO.az + orbit.az);
+    orbit.az = wy - HERO.az;
+    orbit.el = 0.22 - HERO.el;
+  }
+  P.emote(pid, 'victory');
+  window.dispatchEvent(new CustomEvent('ctp-inspect', { detail: { pid, count: n } }));
+  return pid;
+}
+export function exitInspect() {
+  if (inspectId < 0) return;
+  inspectId = -1;
+  ctx.inspectId = -1;
+  orbit.az = 0; orbit.el = 0; orbit.zoom = 1; orbit.inspectZoom = 1;
+  window.dispatchEvent(new CustomEvent('ctp-inspect', { detail: { pid: -1, count: P.tokens?.length || 0 } }));
+}
+export function toggleInspect(pid) {
+  if (inspectId >= 0 && (pid === undefined || pid === inspectId)) { exitInspect(); return -1; }
+  const target = pid ?? (P.curPid >= 0 && P.curPid < (P.tokens?.length || 0) ? P.curPid : 0);
+  return inspectPlayer(target);
+}
+export function pickToken(x, y) {
+  if (!P.tokens?.length) return -1;
+  raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+  let best = -1, bestD = Infinity;
+  P.tokens.forEach((tk, idx) => {
+    if (!tk || tk.out || !tk.grp.visible) return;
+    const hits = raycaster.intersectObject(tk.grp, true);
+    if (hits.length && hits[0].distance < bestD) { bestD = hits[0].distance; best = idx; }
+  });
+  return best;
+}
 const camDir = (az, el) => new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+function applyViewOffset(ox, oy, Wv = innerWidth, Hv = innerHeight, force = false) {
+  if (!force && Math.abs(ox - curOff.appliedX) < 0.08 && Math.abs(oy - curOff.appliedY) < 0.08 && Wv === curOff.w && Hv === curOff.h) return;
+  curOff.appliedX = ox; curOff.appliedY = oy; curOff.w = Wv; curOff.h = Hv;
+  if (Math.hypot(ox, oy) < 0.08) camera.clearViewOffset();
+  else camera.setViewOffset(Wv, Hv, ox, oy, Wv, Hv);
+  camera.updateProjectionMatrix();
+}
 function fitCamera() {
   if (!renderer) return;
   const Wv = innerWidth, Hv = innerHeight;
-  renderer.setSize(Wv, Hv, false);
-  host.style.width = Wv + 'px'; host.style.height = Hv + 'px';
+  const pr = computePixelRatio(Wv, Hv);
+  if (Wv !== lastSizeW || Hv !== lastSizeH || pr !== lastPR) {
+    lastSizeW = Wv; lastSizeH = Hv; lastPR = pr;
+    renderer.setPixelRatio(pr);
+    renderer.setSize(Wv, Hv, false);
+    host.style.width = Wv + 'px'; host.style.height = Hv + 'px';
+  }
   camera.aspect = Wv / Hv;
+  const db = renderer.getDrawingBufferSize(_tmpSize);
+  painterly?.resize?.(db.x, db.y);
+  if (mode === 'debug') { camera.updateProjectionMatrix(); return; }
+  camera.fov = DEFAULT_FOV;
   camera.clearViewOffset();
-  if (mode === 'home') { camera.updateProjectionMatrix(); return; }
-  // vùng dành cho bàn cờ: giữa màn hình, chừa 4 góc cho thẻ người chơi
-  // 4 thẻ người chơi nằm ở 4 góc: bàn hình thoi được rộng gần hết bề ngang ở giữa
-  const rect = { x: Wv * 0.1, y: 64, w: Wv * 0.8, h: Hv - 92 };
-  viewRect = rect;
+  if (mode !== 'game') {
+    baseOff.x = 0; baseOff.y = 0; curOff.x = 0; curOff.y = 0; curOff.appliedX = 0; curOff.appliedY = 0; curOff.w = Wv; curOff.h = Hv;
+    camera.updateProjectionMatrix();
+    return;
+  }
+  // Vùng khung an toàn trung tâm: tránh thanh trạng thái phía trên, chừa biên cho chân đế phía dưới, tách gọn 4 thẻ người chơi ở 4 góc
+  const topPad = Math.max(108, Math.min(164, Hv * 0.156));
+  const botPad = Math.max(44, Math.min(72, Hv * 0.064));
+  const sidePad = Math.max(54, Wv * 0.055);
+  const rect = { x: sidePad, y: topPad, w: Wv - sidePad * 2, h: Hv - topPad - botPad };
   const dir = camDir(HERO.az, HERO.el);
   const pts = [];
-  // căn theo mặt bàn (ô đất), bệ dưới được phép tràn ra mép
-  const R = W / 2 + 0.3;
-  [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => [-0.45, 0.35].forEach((y) => pts.push(new THREE.Vector3(sx * R, y, sz * R)))));
-  let D = 30;
-  for (let it = 0; it < 4; it++) {
+  const R = W / 2 + 0.12;
+  [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => pts.push(new THREE.Vector3(sx * R, TH, sz * R))));
+  let D = 22;
+  for (let it = 0; it < 6; it++) {
     camera.position.copy(dir).multiplyScalar(D); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-    let minx = 1, maxx = -1, miny = 1, maxy = -1;
+    let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
     pts.forEach((p) => { const v = p.clone().project(camera); minx = Math.min(minx, v.x); maxx = Math.max(maxx, v.x); miny = Math.min(miny, v.y); maxy = Math.max(maxy, v.y); });
     const pw = ((maxx - minx) / 2) * Wv, ph = ((maxy - miny) / 2) * Hv;
-    D *= Math.max(pw / (rect.w * 0.97), ph / (rect.h * 0.97));
+    D *= Math.max(pw / rect.w, ph / rect.h);
   }
   baseD = D;
-  // dịch hình để tâm bàn nằm giữa khung dành cho bàn
   camera.position.copy(dir).multiplyScalar(D); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-  const c = new THREE.Vector3(0, 0.1, 0).project(camera);
-  const cx = (c.x + 1) / 2 * Wv, cy = (1 - c.y) / 2 * Hv;
-  camera.setViewOffset(Wv, Hv, cx - (rect.x + rect.w / 2), cy - (rect.y + rect.h / 2), Wv, Hv);
-  camera.updateProjectionMatrix();
-  effect.setSize?.(Wv, Hv);
+  let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+  pts.forEach((p) => {
+    const v = p.clone().project(camera);
+    const sx = (v.x + 1) / 2 * Wv, sy = (1 - v.y) / 2 * Hv;
+    minx = Math.min(minx, sx); maxx = Math.max(maxx, sx); miny = Math.min(miny, sy); maxy = Math.max(maxy, sy);
+  });
+  // Căn theo trung điểm hình chiếu thực của 4 góc bàn cờ (khắc phục lỗi dồn góc Xuất Phát sát mép dưới do phối cảnh)
+  baseOff.x = (minx + maxx) / 2 - (rect.x + rect.w / 2);
+  baseOff.y = (miny + maxy) / 2 - (rect.y + rect.h / 2);
+  const txOff = inspectId >= 0 ? 0 : baseOff.x;
+  const tyOff = inspectId >= 0 ? 0 : baseOff.y;
+  curOff.x = txOff; curOff.y = tyOff;
+  applyViewOffset(txOff, tyOff, Wv, Hv, true);
 }
-export function resetView() { orbit.az = 0; orbit.el = 0; orbit.zoom = 1; }
+export function resetView() { exitInspect(); orbit.az = 0; orbit.el = 0; orbit.zoom = 1; orbit.inspectZoom = 1; }
 function placeCamera(t, dt) {
   if (mode === 'debug') return;
   const now = performance.now(), cam = ctx.cam;
@@ -141,76 +509,150 @@ function placeCamera(t, dt) {
     camera.position.copy(camDir(a, 0.55)).multiplyScalar(baseD * 1.05); camera.lookAt(0, -0.4, 0); camera.updateMatrixWorld();
     return;
   }
-  const mover = P.tokens.findIndex((tk) => tk.from);
-  if (mover >= 0) { cam.follow = mover; cam.until = now + 900; }
-  let tf = 1, tx = 0, tz = 0;
-  if (followOn && !B.pickActive && cam.follow >= 0 && now < cam.until && P.tokens[cam.follow]) { const p = P.tokens[cam.follow].grp.position; tf = 0.74; tx = p.x * 0.5; tz = p.z * 0.5; } else cam.follow = -1;
-  tf -= cam.punch;
-  const k = 1 - Math.exp(-dt * 2.6);
-  cam.f += (tf - cam.f) * k; cam.tx += (tx - cam.tx) * k; cam.tz += (tz - cam.tz) * k; cam.punch = Math.max(0, cam.punch - dt * 0.3);
   const s = orbit;
   s.cAz = (s.cAz ?? 0) + (s.az - (s.cAz ?? 0)) * Math.min(1, dt * 10);
   s.cEl = (s.cEl ?? 0) + (s.el - (s.cEl ?? 0)) * Math.min(1, dt * 10);
   s.cZ = (s.cZ ?? 1) + (s.zoom - (s.cZ ?? 1)) * Math.min(1, dt * 8);
+  s.cIZ = (s.cIZ ?? 1) + (s.inspectZoom - (s.cIZ ?? 1)) * Math.min(1, dt * 9);
+
+  let tf = 1, tx = 0, ty = 0, tz = 0;
+  if (inspectId >= 0 && P.tokens[inspectId] && !P.tokens[inspectId].out) {
+    const p = P.tokens[inspectId].grp.position;
+    tx = p.x; tz = p.z; ty = TH + 0.54;
+    tf = (INSPECT_D * s.cIZ) / Math.max(baseD * Math.max(s.cZ, 0.14), 1e-4);
+  } else {
+    if (inspectId >= 0) exitInspect();
+    const mover = P.tokens.findIndex((tk) => tk.from);
+    if (mover >= 0) { cam.follow = mover; cam.until = now + 900; }
+    if (followOn && !B.pickActive && cam.follow >= 0 && now < cam.until && P.tokens[cam.follow]) { const p = P.tokens[cam.follow].grp.position; tf = 0.78; tx = p.x * 0.42; tz = p.z * 0.42; } else cam.follow = -1;
+    tf -= cam.punch;
+  }
+  const k = 1 - Math.exp(-dt * (inspectId >= 0 ? 6.5 : 2.6));
+  cam.f += (tf - cam.f) * k; cam.tx += (tx - cam.tx) * k; cam.ty = (cam.ty ?? 0) + (ty - (cam.ty ?? 0)) * k; cam.tz += (tz - cam.tz) * k; cam.punch = Math.max(0, cam.punch - dt * 0.3);
+  const tgtOffX = inspectId >= 0 ? 0 : baseOff.x;
+  const tgtOffY = inspectId >= 0 ? 0 : baseOff.y;
+  const ko = 1 - Math.exp(-dt * 8.0);
+  curOff.x += (tgtOffX - curOff.x) * ko;
+  curOff.y += (tgtOffY - curOff.y) * ko;
+  applyViewOffset(curOff.x, curOff.y);
   const el = Math.min(LIM.elMax, Math.max(LIM.elMin, HERO.el + s.cEl));
   const dir = camDir(HERO.az + s.cAz, el);
-  camera.position.copy(dir).multiplyScalar(baseD * cam.f * s.cZ); camera.position.x += cam.tx; camera.position.z += cam.tz;
-  camera.lookAt(cam.tx, 0, cam.tz); camera.updateMatrixWorld();
+  const dist = Math.max(1.2, baseD * cam.f * (inspectId >= 0 ? 1 : s.cZ));
+  if (inspectId >= 0) {
+    const dInsp = Math.max(1.15, INSPECT_D * s.cIZ);
+    cam.inspD = (cam.inspD ?? baseD) + (dInsp - (cam.inspD ?? baseD)) * Math.min(1, dt * 6.5);
+    camera.position.copy(dir).multiplyScalar(cam.inspD).add(_tmpVec.set(cam.tx, cam.ty, cam.tz));
+  } else {
+    cam.inspD = dist;
+    camera.position.copy(dir).multiplyScalar(dist); camera.position.x += cam.tx; camera.position.y += cam.ty; camera.position.z += cam.tz;
+  }
+  camera.lookAt(cam.tx, cam.ty, cam.tz); camera.updateMatrixWorld();
 }
 function backdropView() {
   const s = orbit;
-  return { horizon: 0.40 - ((s.cEl ?? 0)) * 0.75, zoom: 1 + ((s.cZ ?? 1) * ctx.cam.f - 1) * -0.18, shiftX: -(s.cAz ?? 0) * innerWidth * 0.32, shiftY: 0 };
+  const horizon = Math.min(0.78, Math.max(0.08, 0.345 - (s.cEl ?? 0) * 0.72));
+  return { horizon, zoom: 1 + ((s.cZ ?? 1) * ctx.cam.f - 1) * -0.18, shiftX: -(s.cAz ?? 0) * innerWidth * 0.32, shiftY: 0 };
 }
 function bindOrbit() {
-  // xoay bằng kéo chuột / ngón tay trên vùng bàn cờ; nhấp (không kéo) vẫn chọn ô như cũ
   let drag = null, moved = false;
-  const inStage = (e) => mode === 'game' && stageEl && e.target.closest?.('.stage') && !e.target.closest('.hud > *, button, input, select, a, .modal, .panel');
+  const inStage = (e) => mode === 'game' && stageEl && e.target.closest?.('.stage') && !e.target.closest('.hud > *, button, input, select, a, .modal, .panel, #td-insp-bar');
   addEventListener('pointerdown', (e) => { if (!inStage(e) || e.button > 0) return; drag = { x: e.clientX, y: e.clientY, az: orbit.az, el: orbit.el }; moved = false; }, true);
   addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!moved && Math.hypot(dx, dy) < 6) return;
     moved = true;
-    orbit.az = Math.max(-LIM.az, Math.min(LIM.az, drag.az - dx * 0.006));
+    orbit.az = drag.az - dx * 0.006;
     orbit.el = Math.max(LIM.elMin - HERO.el, Math.min(LIM.elMax - HERO.el, drag.el + dy * 0.005));
   }, true);
   addEventListener('pointerup', () => { drag = null; }, true);
   addEventListener('pointercancel', () => { drag = null; }, true);
-  // kéo xong thì không tính là nhấp chọn ô
-  addEventListener('click', (e) => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
-  addEventListener('wheel', (e) => { if (!inStage(e)) return; orbit.zoom = Math.max(LIM.zMin, Math.min(LIM.zMax, orbit.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08))); }, { passive: true });
+  addEventListener('click', (e) => {
+    if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); return; }
+    if (mode === 'game' && !B.pickActive && inStage(e)) {
+      const pid = pickToken(e.clientX, e.clientY);
+      if (pid >= 0) {
+        inspectPlayer(pid);
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }
+  }, true);
+  addEventListener('wheel', (e) => {
+    if (!inStage(e)) return;
+    const factor = e.deltaY > 0 ? 1.09 : 1 / 1.09;
+    if (inspectId >= 0) orbit.inspectZoom = Math.max(LIM.iMin, Math.min(LIM.iMax, orbit.inspectZoom * factor));
+    else orbit.zoom = Math.max(LIM.zMin, Math.min(LIM.zMax, orbit.zoom * factor));
+  }, { passive: true });
   addEventListener('dblclick', (e) => { if (inStage(e)) resetView(); });
   addEventListener('keydown', (e) => {
     if (mode !== 'game' || e.target.closest?.('input, textarea, select')) return;
     const k = e.key.toLowerCase();
     if (k === 'r') resetView();
-    else if (e.key === 'ArrowLeft') orbit.az = Math.max(-LIM.az, orbit.az - 0.12);
-    else if (e.key === 'ArrowRight') orbit.az = Math.min(LIM.az, orbit.az + 0.12);
+    else if (e.key === 'Escape' && inspectId >= 0) exitInspect();
+    else if (k === 'i') toggleInspect();
+    else if (e.key === 'ArrowLeft') orbit.az -= 0.14;
+    else if (e.key === 'ArrowRight') orbit.az += 0.14;
     else if (e.key === 'ArrowUp') orbit.el = Math.min(LIM.elMax - HERO.el, orbit.el + 0.08);
     else if (e.key === 'ArrowDown') orbit.el = Math.max(LIM.elMin - HERO.el, orbit.el - 0.08);
   });
 }
-const syncHidden = () => { if (host) host.style.visibility = mode === 'home' ? 'hidden' : ''; };
-export function setMode(m) { mode = m; if (m !== 'game') resetView(); fitCamera(); syncHidden(); }
-/** chỉ để kiểm tra hình: đặt camera tự do */
-export function debugCam(p, t, fov = 26) { mode = 'debug'; camera.clearViewOffset(); camera.fov = fov; camera.position.set(...p); camera.lookAt(...t); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
-/** chỉ để kiểm tra hình: xoay camera theo độ lệch (radian) so với góc chuẩn */
+const syncHidden = () => { if (host) host.style.visibility = (mode === 'game' || mode === 'debug') ? '' : 'hidden'; };
+export function setMode(m) {
+  const prev = mode;
+  mode = m;
+  ctx.mode = m;
+  if (m !== 'game') resetView();
+  fitCamera();
+  syncHidden();
+  if (m === 'game' && prev !== 'game' && renderer && scene && camera) {
+    const now = performance.now();
+    bgPausedUntil = now + 3500;
+    const pf = ensurePerf();
+    const clickAt = (pf && pf.lastStartClickAt && (now - pf.lastStartClickAt) < 1500)
+      ? pf.lastStartClickAt
+      : now;
+    pendingStartT0 = clickAt;
+    pendingFirstGameFrame = true;
+    clock?.getDelta();
+    // Nếu người chơi bấm Bắt đầu ngay (Cold Start) trước khi làm ấm xong shader, kích hoạt compileAsync ngay trên luồng nền GPU
+    if (!shadersCompiled) {
+      startCompileShadersAsync();
+    }
+    if (!pf?.lastStartClickHandlerMs || (now - clickAt) < 50) {
+      queueMicrotask(() => {
+        const pf2 = ensurePerf();
+        if (pf2 && (!pf2.lastStartClickHandlerMs || (performance.now() - clickAt) < 100)) {
+          pf2.lastStartClickHandlerMs = +(performance.now() - clickAt).toFixed(2);
+        }
+      });
+    }
+    // KHÔNG gọi renderNow() đồng bộ trong click handler để trình duyệt vẽ chuyển màn #home -> #game tức thì ở frame tiếp theo!
+  } else if (m === 'home' && prev !== 'home') {
+    schedulePrewarm();
+  }
+}
+export function debugCam(p, t, fov = DEFAULT_FOV) { mode = 'debug'; ctx.mode = 'debug'; syncHidden(); curOff.appliedX = 0; curOff.appliedY = 0; camera.clearViewOffset(); camera.fov = fov; camera.position.set(...p); camera.lookAt(...t); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
 export function debugOrbit(az = 0, el = 0, zoom = 1) { Object.assign(orbit, { az, el, zoom, cAz: az, cEl: el, cZ: zoom }); }
 
 // ======================= vòng lặp =======================
 let paused = false;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; });
+function syncRimDir() {
+  _tmpDir.copy(rimWorldDir).transformDirection(camera.matrixWorldInverse).normalize();
+  wlopUniforms.uWlopRimDir.value.copy(_tmpDir);
+}
 function render() {
-  renderer.render(scene, camera);
-  // lượt vẽ viền mực: bỏ quầng sáng / hạt (lớp FX) và mặt hồ
-  ctx.outlinePass = true;
-  camera.layers.disable(B.FX_LAYER);
-  effect.renderOutline(scene, camera);
-  camera.layers.enable(B.FX_LAYER);
-  ctx.outlinePass = false;
+  syncRimDir();
+  if (painterly) painterly.render(scene, camera);
+  else renderer.render(scene, camera);
 }
 function loop() {
-  if (paused || mode === 'home') return;
+  if (paused || (mode !== 'game' && mode !== 'debug')) return;
+  // Trên Cold Start, nếu trình biên dịch shader song song GPU đang chạy, nhường ngắn tối đa 900ms để luồng chính luôn mượt 60 FPS
+  if (mode === 'game' && !shadersCompiled && shaderCompileInFlight && (performance.now() - shaderCompileStartAt) < 900) {
+    return;
+  }
   const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime, now = performance.now();
   placeCamera(t, dt);
   updateBackdrop(t, dt, backdropView());
@@ -218,9 +660,25 @@ function loop() {
   P.updatePieces(t, dt, now);
   for (const f of ctx.anims) if (f(t, dt) === false) ctx.anims.delete(f);
   render();
+  if (pendingFirstGameFrame && mode === 'game') {
+    pendingFirstGameFrame = false;
+    shadersCompiled = true;
+    const pf = ensurePerf();
+    if (pf) {
+      pf.shadersCompiled = true;
+      pf.lastStartMs = +(performance.now() - pendingStartT0).toFixed(2);
+      pf.startCount++;
+    }
+  }
 }
-/** vẽ ngay 1 khung hình (dùng khi chụp ảnh kiểm tra) */
-export function renderNow(t = clock?.elapsedTime ?? 0) { placeCamera(t, 0.016); updateBackdrop(t, 0.016, backdropView()); B.updateBoard(t, 0.016, performance.now()); P.updatePieces(t, 0.016, performance.now()); render(); }
+export function renderNow(t = clock?.elapsedTime ?? 0) {
+  B.flushAllPendingTiles();
+  placeCamera(t, 0.016);
+  updateBackdrop(t, 0.016, backdropView());
+  B.updateBoard(t, 0.016, performance.now());
+  P.updatePieces(t, 0.016, performance.now());
+  render();
+}
 
 // ======================= toạ độ màn hình + chọn ô =======================
 function project(v) { const p = v.clone().project(camera); return [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]; }
@@ -233,10 +691,10 @@ export function pickTile(x, y) {
 }
 export { W as BOARD_W };
 
-// ======================= giao diện cho app.js (giữ nguyên tên hàm của bản cũ) =======================
-export const { buildTiles, updateTile, setPicks, setChosen, stepFlash, flashTile, setFestGates } = B;
+export const { buildTiles, setBoardMap, syncTileLabels, updateTile, setPicks, setChosen, stepFlash, flashTile, setFestGates } = B;
 export const {
   setBuilding, buildingKey, fxBurn, fxShake, collapse, setTokens, emote, placeToken, setCurrent,
   DICE_KEYS, setDiceSkin, getDiceSkin, showDice, rollDice, hideDice, fireworks, celebrate, setTarget, showPile, clearPile, setHouseStyle,
 } = P;
-export const __dbg = () => ({ scene, camera, ctx, B, P, orbit });
+export const setPiecesTheme = (T) => P.setPiecesTheme?.(T);
+export const __dbg = () => ({ scene, camera, renderer, ctx, B, P, orbit, painterly, mode });

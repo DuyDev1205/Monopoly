@@ -5,6 +5,7 @@ import {
   RESORT_RENT, TAX_RATE, TAX_MIN, PLAYER_COLORS, PLAYER_TOKENS, levelCost, WIN_LABEL,
   FEST_MAX,
   AIRPORT_FEE,
+  normMap, mapMeta, boardOf, groupsOf, cardsOf, winLabelOf,
 } from './data.js';
 
 const rnd = (n) => Math.floor(Math.random() * n);
@@ -23,6 +24,7 @@ export const TIME_OPTS = [15, 30, 45, 60];
 export function newGame(players, opts = {}) {
   return {
     v: 3,
+    map: normMap(opts.map),
     players: players.slice(0, 4).map((p, i) => ({
       name: String(p.name || `Người ${i + 1}`).slice(0, 16),
       bot: !!p.bot,
@@ -113,7 +115,7 @@ function walk(s, ev, pid, steps) {
   }
   p.pos = pos;
   ev.push({ t: 'move', pid, path });
-  if (path.includes(0) && dir > 0) log(s, ev, `${p.name} qua Xuất Phát, nhận ${fmt(SALARY)}.`);
+  if (path.includes(0) && dir > 0) log(s, ev, `${p.name} qua ${mapMeta(s.map).startName}, nhận ${fmt(SALARY)}.`);
 }
 function goTo(s, ev, pid, to, salary = true) {
   const p = s.players[pid];
@@ -122,10 +124,10 @@ function goTo(s, ev, pid, to, salary = true) {
   else { p.pos = to; ev.push({ t: 'fly', pid, to }); }
 }
 function toIsland(s, ev, pid) {
-  const p = s.players[pid];
+  const p = s.players[pid], M = mapMeta(s.map);
   p.pos = ISLAND; p.island = 3; p.travel = false;
   ev.push({ t: 'fly', pid, to: ISLAND });
-  log(s, ev, `${p.name} bị dạt ra Đảo Hoang 🌴`);
+  log(s, ev, `${p.name} ${M.islandVerb} ${M.islandName} ${M.islandIcon}`);
   s.rolledDouble = false;
 }
 
@@ -166,14 +168,14 @@ function nextTurn(s, ev) {
   }
   s.cur = i;
   const p = s.players[i];
-  if (p.travel && !p.freeFly && p.money < AIRPORT_FEE) { p.travel = false; log(s, ev, `${p.name} không đủ ${fmt(AIRPORT_FEE)} mua vé máy bay.`); }
+  if (p.travel && !p.freeFly && p.money < AIRPORT_FEE) { p.travel = false; log(s, ev, `${p.name} không đủ ${fmt(AIRPORT_FEE)} ${mapMeta(s.map).flyFail}.`); }
   s.phase = p.travel ? 'travel' : 'roll';
   ev.push({ t: 'turn', pid: i });
 }
 
 function win(s, ev, pid, reason) {
   s.winner = pid; s.winReason = reason; s.phase = 'over'; s.pending = null;
-  log(s, ev, `🏆 ${s.players[pid].name} chiến thắng — ${WIN_LABEL[reason]}!`);
+  log(s, ev, `🏆 ${s.players[pid].name} chiến thắng — ${winLabelOf(s.map, reason)}!`);
   ev.push({ t: 'win', pid, reason });
 }
 
@@ -215,7 +217,7 @@ function monoCheck(s, ev, pid, i) {
   const t = BOARD[i];
   if (t.type !== 'city' || !ownsGroup(s, pid, t.group)) return;
   ev.push({ t: 'mono', pid, group: t.group, tiles: GROUP_TILES[t.group] });
-  log(s, ev, `👑 ${s.players[pid].name} độc quyền vùng ${GROUPS[t.group].name}!`);
+  log(s, ev, `👑 ${s.players[pid].name} độc quyền vùng ${groupsOf(s.map)[t.group].name}!`);
 }
 
 function sellTile(s, ev, pid, i) {
@@ -225,7 +227,7 @@ function sellTile(s, ev, pid, i) {
   if (s.festival === i) s.festival = -1;
   money(s, ev, pid, v);
   ev.push({ t: 'build', tile: i });
-  log(s, ev, `${s.players[pid].name} bán ${BOARD[i].name} được ${fmt(v)}.`);
+  log(s, ev, `${s.players[pid].name} bán ${boardOf(s.map)[i].name} được ${fmt(v)}.`);
 }
 
 function autoLiquidate(s, ev, pid, creditor) {
@@ -246,8 +248,8 @@ function bankrupt(s, ev, pid) {
 }
 
 function land(s, ev, pid, diceSum) {
-  const p = s.players[pid];
-  const i = p.pos, t = BOARD[i], o = s.own[i];
+  const p = s.players[pid], B = boardOf(s.map), M = mapMeta(s.map);
+  const i = p.pos, t = B[i], o = s.own[i];
   s.pending = null;
   switch (t.type) {
     case 'city':
@@ -274,7 +276,7 @@ function land(s, ev, pid, diceSum) {
     case 'chance': return drawCard(s, ev, pid, diceSum);
     case 'tax': {
       const tax = Math.max(TAX_MIN, Math.round((assets(s, pid) * TAX_RATE) / 5) * 5);
-      log(s, ev, `${p.name} nộp thuế ${fmt(tax)}.`);
+      log(s, ev, `${p.name} nộp ${M.taxLog} ${fmt(tax)}.`);
       ev.push({ t: 'tax', pid, tile: i, amount: tax });
       money(s, ev, pid, -tax);
       return proceed(s, ev);
@@ -282,7 +284,7 @@ function land(s, ev, pid, diceSum) {
     case 'island': toIsland(s, ev, pid); return proceed(s, ev);
     case 'airport':
       p.travel = true; s.rolledDouble = false;
-      log(s, ev, `${p.name} tới Sân Bay — lượt sau được bay tới ô bất kỳ (vé ${fmt(AIRPORT_FEE)}) ✈️`);
+      log(s, ev, `${p.name} tới ${M.airportName} — lượt sau được ${M.flyVerb} tới ô bất kỳ (phí ${fmt(AIRPORT_FEE)}) ${M.airportIcon}`);
       return proceed(s, ev);
     case 'festival': return startFestival(s, ev, pid);
     case 'start': startBonus(s, ev, pid); return proceed(s, ev);
@@ -294,8 +296,8 @@ function land(s, ev, pid, diceSum) {
 // thưởng thêm tiền, thẻ cứu hộ hoặc vé bay miễn phí.
 export const START_BONUS_CASH = 100;
 function startBonus(s, ev, pid) {
-  const p = s.players[pid];
-  const up = ownedBy(s, pid).filter((k) => BOARD[k].type === 'city' && s.own[k].lvl < maxBuildLevel(s, k));
+  const p = s.players[pid], B = boardOf(s.map), M = mapMeta(s.map);
+  const up = ownedBy(s, pid).filter((k) => B[k].type === 'city' && s.own[k].lvl < maxBuildLevel(s, k));
   const pool = [['cash', 25], ['card', 15], ['fly', 20]];
   if (up.length) pool.push(['upgrade', 40]);
   let r = rnd(pool.reduce((a, [, w]) => a + w, 0)), kind = pool[0][0];
@@ -306,30 +308,30 @@ function startBonus(s, ev, pid) {
       o.lvl += 1;
       ev.push({ t: 'bonus', pid, kind, tile: k, lvl: o.lvl });
       ev.push({ t: 'build', tile: k, up: true });
-      log(s, ev, `🎁 Thưởng Xuất Phát: ${p.name} được nâng ${BOARD[k].name} lên ${o.lvl >= 4 ? 'Khách sạn' : `nhà cấp ${o.lvl}`} miễn phí!`);
+      log(s, ev, `🎁 Thưởng ${M.startName}: ${p.name} được nâng ${B[k].name} lên ${o.lvl >= 4 ? M.hotelLabel : `${M.houseLabel} cấp ${o.lvl}`} miễn phí!`);
       break;
     }
     case 'cash':
       ev.push({ t: 'bonus', pid, kind, amount: START_BONUS_CASH });
       money(s, ev, pid, START_BONUS_CASH);
-      log(s, ev, `🎁 Thưởng Xuất Phát: ${p.name} nhận thêm ${fmt(START_BONUS_CASH)}!`);
+      log(s, ev, `🎁 Thưởng ${M.startName}: ${p.name} nhận thêm ${fmt(START_BONUS_CASH)}!`);
       break;
     case 'card':
       p.freeCards++;
       ev.push({ t: 'bonus', pid, kind });
-      log(s, ev, `🎁 Thưởng Xuất Phát: ${p.name} nhận 1 thẻ cứu hộ (rời Đảo Hoang miễn phí).`);
+      log(s, ev, `🎁 Thưởng ${M.startName}: ${p.name} nhận 1 ${M.cardEscape} (rời ${M.islandName} miễn phí).`);
       break;
     case 'fly':
       p.travel = true; p.freeFly = true; s.rolledDouble = false;
       ev.push({ t: 'bonus', pid, kind });
-      log(s, ev, `🎁 Thưởng Xuất Phát: ${p.name} được vé bay miễn phí, lượt sau bay tới ô bất kỳ ✈️`);
+      log(s, ev, `🎁 Thưởng ${M.startName}: ${p.name} được lượt ${M.flyVerb} miễn phí tới ô bất kỳ ${M.airportIcon}`);
       break;
   }
 }
 
 function startFestival(s, ev, pid) {
-  const mine = ownedBy(s, pid);
-  if (!mine.length) { log(s, ev, `${s.players[pid].name} chưa có đất để tổ chức Lễ Hội.`); return proceed(s, ev); }
+  const mine = ownedBy(s, pid), M = mapMeta(s.map);
+  if (!mine.length) { log(s, ev, `${s.players[pid].name} chưa có ${M.landNoun} để mở ${M.festivalName}.`); return proceed(s, ev); }
   s.phase = 'festival'; s.pending = { tile: s.players[pid].pos };
 }
 
@@ -345,11 +347,11 @@ export function attackTargets(s, pid, kind) {
 }
 
 function drawCard(s, ev, pid, diceSum) {
-  const p = s.players[pid];
-  if (!s.deck.length) s.deck = shuffle(CARDS.map((_, k) => k));
-  const c = CARDS[s.deck.shift()];
+  const p = s.players[pid], Cd = cardsOf(s.map), M = mapMeta(s.map);
+  if (!s.deck.length) s.deck = shuffle(Cd.map((_, k) => k));
+  const c = Cd[s.deck.shift()];
   ev.push({ t: 'card', pid, text: c.text, kind: c.kind, amount: c.amount || 0, to: c.to });
-  log(s, ev, `🧧 ${p.name}: ${c.text}`);
+  log(s, ev, `${M.chanceIcon} ${p.name}: ${c.text}`);
   switch (c.kind) {
     case 'money': money(s, ev, pid, c.amount); return proceed(s, ev);
     case 'move': goTo(s, ev, pid, c.to); return land(s, ev, pid, diceSum);
@@ -364,7 +366,7 @@ function drawCard(s, ev, pid, diceSum) {
     case 'hostFest': return startFestival(s, ev, pid);
     case 'demolish': case 'burn': {
       const tiles = attackTargets(s, pid, c.kind);
-      if (!tiles.length) { log(s, ev, `Không có nhà nào của đối thủ để ${c.kind === 'burn' ? 'đốt' : 'phá'}.`); return proceed(s, ev); }
+      if (!tiles.length) { log(s, ev, `Không có ${M.houseLabel} nào của đối thủ để ${c.kind === 'burn' ? (s.map === 'cosmos' ? 'giảm cấp' : 'đốt') : 'phá'}.`); return proceed(s, ev); }
       s.phase = 'target'; s.pending = { kind: c.kind, tiles };
       return;
     }
@@ -373,7 +375,7 @@ function drawCard(s, ev, pid, diceSum) {
       let cost = 0;
       ownedBy(s, pid).forEach((k) => { const l = s.own[k].lvl; if (BOARD[k].type === 'city') cost += l >= 4 ? 3 * c.house + c.landmark : l * c.house; });
       if (cost) money(s, ev, pid, -cost);
-      log(s, ev, `${p.name} trả ${fmt(cost)} tiền sửa nhà.`);
+      log(s, ev, `${p.name} trả ${fmt(cost)} phí bảo trì ${M.houseLabel}.`);
       return proceed(s, ev);
     }
     case 'payEach':
@@ -387,7 +389,7 @@ function drawCard(s, ev, pid, diceSum) {
 }
 
 function doRoll(s, ev, pid) {
-  const p = s.players[pid];
+  const p = s.players[pid], M = mapMeta(s.map);
   const d = [rnd(6) + 1, rnd(6) + 1];
   s.dice = d;
   const dbl = d[0] === d[1];
@@ -395,10 +397,10 @@ function doRoll(s, ev, pid) {
   if (p.island > 0) {
     if (dbl) {
       p.island = 0; s.rolledDouble = false;
-      log(s, ev, `${p.name} gieo đôi ${d[0]}-${d[1]}, thoát khỏi Đảo Hoang!`);
+      log(s, ev, `${p.name} gieo đôi ${d[0]}-${d[1]}, thoát khỏi ${M.islandName}!`);
     } else {
       p.island--;
-      log(s, ev, `${p.name} gieo ${d[0]}-${d[1]}, vẫn kẹt trên đảo${p.island ? ` (còn ${p.island} lượt)` : ''}.`);
+      log(s, ev, `${p.name} gieo ${d[0]}-${d[1]}, vẫn kẹt ở ${M.islandName}${p.island ? ` (còn ${p.island} lượt)` : ''}.`);
       s.rolledDouble = false;
       return nextTurn(s, ev);
     }
@@ -425,7 +427,7 @@ export function apply(s, pid, a) {
   if (!a || typeof a.type !== 'string') return err('Hành động không hợp lệ');
   if (s.phase === 'over') return err('Ván đã kết thúc');
   if (pid !== s.cur) return err('Chưa tới lượt bạn');
-  const p = s.players[pid];
+  const p = s.players[pid], B = boardOf(s.map), M = mapMeta(s.map);
   const pd = s.pending;
   const tile = Number.isInteger(a.tile) && a.tile >= 0 && a.tile < SIZE ? a.tile : -1;
 
@@ -435,26 +437,26 @@ export function apply(s, pid, a) {
       doRoll(s, ev, pid); break;
 
     case 'payBail':
-      if (s.phase !== 'roll' || !p.island) return err('Bạn không ở trên đảo');
+      if (s.phase !== 'roll' || !p.island) return err(`Bạn không ở trong ${M.islandName}`);
       if (p.money < BAIL) return err('Không đủ tiền');
       money(s, ev, pid, -BAIL); p.island = 0;
-      log(s, ev, `${p.name} trả ${fmt(BAIL)} thuê thuyền rời đảo.`);
+      log(s, ev, `${p.name} trả ${fmt(BAIL)} ${M.bailVerb}.`);
       doRoll(s, ev, pid); break;
 
     case 'useCard':
       if (s.phase !== 'roll' || !p.island || !p.freeCards) return err('Không dùng được thẻ');
       p.freeCards--; p.island = 0;
-      log(s, ev, `${p.name} dùng thẻ cứu hộ rời đảo.`);
+      log(s, ev, `${p.name} dùng ${M.cardEscape} rời ${M.islandName}.`);
       doRoll(s, ev, pid); break;
 
     case 'travel': {
-      if (s.phase !== 'travel') return err('Không thể bay lúc này');
-      if (tile < 0 || !canFly(s, pid, tile)) return err('Không bay tới ô này được');
+      if (s.phase !== 'travel') return err(`Không thể ${M.flyVerb} lúc này`);
+      if (tile < 0 || !canFly(s, pid, tile)) return err(`Không ${M.flyVerb} tới ô này được`);
       const fee = p.freeFly ? 0 : AIRPORT_FEE;
-      if (p.money < fee) return err(`Cần ${fmt(fee)} để mua vé`);
+      if (p.money < fee) return err(`Cần ${fmt(fee)} để trả phí`);
       p.travel = false; p.freeFly = false;
       if (fee) { ev.push({ t: 'fee', pid, amount: fee }); money(s, ev, pid, -fee); }
-      log(s, ev, `✈️ ${p.name} bay tới ${BOARD[tile].name}.`);
+      log(s, ev, `${M.airportIcon} ${p.name} ${M.flyVerb} tới ${B[tile].name}.`);
       goTo(s, ev, pid, tile);
       s.rolledDouble = false;
       land(s, ev, pid, 7); break;
@@ -462,7 +464,7 @@ export function apply(s, pid, a) {
 
     case 'buy': {
       if (s.phase !== 'buy' || !pd) return err('Không thể mua lúc này');
-      const i = pd.tile, t = BOARD[i];
+      const i = pd.tile, t = B[i];
       const lvl = t.type === 'city' ? Math.max(0, Math.min(3, a.lvl | 0)) : 0;
       const cost = t.price + buildCost(i, 0, lvl);
       if (p.money < cost) return err('Không đủ tiền');
@@ -470,7 +472,7 @@ export function apply(s, pid, a) {
       money(s, ev, pid, -cost);
       s.own[i] = { o: pid, lvl };
       ev.push({ t: 'build', tile: i, up: true });
-      log(s, ev, `${p.name} mua ${t.name}${lvl ? ` và xây nhà cấp ${lvl}` : ''} (${fmt(cost)}).`);
+      log(s, ev, `${p.name} mua ${t.name}${lvl ? ` và xây ${M.houseLabel} cấp ${lvl}` : ''} (${fmt(cost)}).`);
       monoCheck(s, ev, pid, i);
       if (checkWin(s, ev, pid)) break;
       proceed(s, ev); break;
@@ -488,7 +490,7 @@ export function apply(s, pid, a) {
       money(s, ev, pid, -cost);
       o.lvl = lvl;
       ev.push({ t: 'build', tile: i, up: true });
-      log(s, ev, `${p.name} ${lvl === 4 ? "xây Khách sạn 🏨 ở" : `nâng lên nhà cấp ${lvl} ở`} ${BOARD[i].name} (${fmt(cost)}).`);
+      log(s, ev, `${p.name} ${lvl === 4 ? `xây ${M.hotelLabel} ${M.hotelIcon} ở` : `nâng lên ${M.houseLabel} cấp ${lvl} ở`} ${B[i].name} (${fmt(cost)}).`);
       proceed(s, ev); break;
     }
 
@@ -502,46 +504,46 @@ export function apply(s, pid, a) {
       pay(s, ev, pid, prev, cost);
       o.o = pid;
       ev.push({ t: 'build', tile: i, up: true });
-      log(s, ev, `🤝 ${p.name} mua lại ${BOARD[i].name} từ ${s.players[prev].name} với giá ${fmt(cost)}.`);
+      log(s, ev, `🤝 ${p.name} mua lại ${B[i].name} từ ${s.players[prev].name} với giá ${fmt(cost)}.`);
       monoCheck(s, ev, pid, i);
       if (checkWin(s, ev, pid)) break;
-      if (BOARD[i].type === 'city' && o.lvl < maxBuildLevel(s, i)) { s.phase = 'upgrade'; s.pending = { tile: i }; break; }
+      if (B[i].type === 'city' && o.lvl < maxBuildLevel(s, i)) { s.phase = 'upgrade'; s.pending = { tile: i }; break; }
       proceed(s, ev); break;
     }
 
     case 'festival': {
       if (s.phase !== 'festival') return err('Không thể tổ chức lúc này');
-      if (tile < 0 || !s.own[tile] || s.own[tile].o !== pid) return err('Chọn đất của bạn');
+      if (tile < 0 || !s.own[tile] || s.own[tile].o !== pid) return err(`Chọn ${M.landNoun} của bạn`);
       // tổ chức lại đúng chỗ đang có lễ hội: hệ số tăng dần; chỗ mới: bắt đầu lại từ ×2
       s.festMult = s.festival === tile ? Math.min(FEST_MAX, (s.festMult || 2) + 1) : 2;
       s.festival = tile;
       ev.push({ t: 'fest', pid, tile, mult: s.festMult });
       ev.push({ t: 'build', tile });
-      log(s, ev, `🎆 ${p.name} tổ chức Lễ Hội ở ${BOARD[tile].name}: tiền thuê ×${s.festMult}!`);
+      log(s, ev, `${M.festivalIcon} ${p.name} mở ${M.festivalName} ở ${B[tile].name}: tiền thuê ×${s.festMult}!`);
       proceed(s, ev); break;
     }
 
     case 'skip':
       if (s.phase === 'travel') {   // không bay: gieo xúc xắc như bình thường
         p.travel = false; p.freeFly = false; s.phase = 'roll';
-        log(s, ev, `${p.name} không bay, gieo xúc xắc.`);
+        log(s, ev, `${p.name} không ${M.flyVerb}, gieo xúc xắc.`);
         break;
       }
       if (!['buy', 'upgrade', 'buyout', 'festival', 'target'].includes(s.phase)) return err('Không thể bỏ qua');
       proceed(s, ev); break;
 
     case 'target': {
-      if (s.phase !== 'target' || !pd || !pd.tiles.includes(tile)) return err('Chọn một nhà được đánh dấu');
-      const o = s.own[tile], from = o.o, name = BOARD[tile].name;
+      if (s.phase !== 'target' || !pd || !pd.tiles.includes(tile)) return err(`Chọn một ${M.houseLabel} được đánh dấu`);
+      const o = s.own[tile], from = o.o, name = B[tile].name;
       if (pd.kind === 'burn') {
         o.lvl -= 1;
         ev.push({ t: 'burn', pid, tile, from, lvl: o.lvl });
-        log(s, ev, `🔥 ${p.name} đốt nhà của ${s.players[from].name} ở ${name}: còn ${o.lvl ? `nhà cấp ${o.lvl}` : 'đất trống'}.`);
+        log(s, ev, `🔥 ${p.name} ${s.map === 'cosmos' ? 'gây bão mặt trời lên' : 'đốt nhà của'} ${s.players[from].name} ở ${name}: còn ${o.lvl ? `${M.houseLabel} cấp ${o.lvl}` : M.landTitle.toLowerCase()}.`);
       } else {
         s.own[tile] = { o: -1, lvl: 0 };
         if (s.festival === tile) s.festival = -1;
         ev.push({ t: 'demolish', pid, tile, from });
-        log(s, ev, `💥 ${p.name} phá nhà của ${s.players[from].name} ở ${name}!`);
+        log(s, ev, `💥 ${p.name} phá ${M.houseLabel} của ${s.players[from].name} ở ${name}!`);
       }
       ev.push({ t: 'build', tile });
       proceed(s, ev); break;

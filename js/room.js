@@ -1,6 +1,7 @@
 // Phòng chơi online chạy NGAY TRONG TRÌNH DUYỆT của chủ phòng (không cần server riêng).
 // Chủ phòng giữ trạng thái ván; khách chỉ gửi hành động qua WebRTC.
 import { newGame, apply, animTime, publicState, tick, TIME_OPTS, BOT_THINK } from './engine.js';
+import { normMap } from './data.js';
 import { botAction } from './bot.js';
 
 export const TURN_LIMIT = 45000;       // treo máy quá lâu -> máy đánh hộ
@@ -11,13 +12,14 @@ export const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, ''
 
 export class HostRoom {
   /** onChange(): gọi sau mỗi thay đổi để chủ phòng lưu lại (khôi phục khi tải lại trang) */
-  constructor({ code, host, name, char, timeLimit = 60, onChange }) {
+  constructor({ code, host, name, char, timeLimit = 60, map = 'vn', onChange }) {
     this.code = code;
     this.host = host;
     this.seats = [{ token: host, name: cleanName(name), bot: false, char: okChar(char) ?? 0 }];
     this.watchers = new Set();
     this.state = null;
     this.timeLimit = TIME_OPTS.includes(timeLimit) ? timeLimit : 60;
+    this.map = normMap(map);
     this.lastTick = Date.now();
     this.clients = new Map(); // token -> send(msg)
     this.timer = null;
@@ -26,13 +28,14 @@ export class HostRoom {
   }
 
   static restore(snap, onChange) {
-    const r = new HostRoom({ code: snap.code, host: snap.host, name: '', onChange });
+    const r = new HostRoom({ code: snap.code, host: snap.host, name: '', map: snap.map, onChange });
     r.seats = snap.seats; r.state = snap.state; r.timeLimit = snap.timeLimit || 60;
+    r.map = normMap(snap.map || snap.state?.map);
     r.watchers = new Set(snap.watchers || []);
     return r;
   }
   snapshot() {
-    return { code: this.code, host: this.host, seats: this.seats, state: this.state, timeLimit: this.timeLimit, watchers: [...this.watchers], at: Date.now() };
+    return { code: this.code, host: this.host, seats: this.seats, state: this.state, timeLimit: this.timeLimit, map: this.map, watchers: [...this.watchers], at: Date.now() };
   }
 
   // ---------- kết nối ----------
@@ -66,6 +69,7 @@ export class HostRoom {
       t: 'room', code: this.code, started: !!this.state, host: this.host === token, you: this.seatOf(token),
       seats: this.seats.map((s, i) => ({ name: s.name, char: s.char ?? i, bot: s.bot, online: s.bot || this.online(s.token), host: s.token === this.host })),
       timeLimit: this.timeLimit,
+      map: this.map,
     };
   }
   broadcastRoom() { for (const t of this.members()) this.sendTo(t, this.roomMsg(t)); this.onChange(); }
@@ -151,11 +155,12 @@ export class HostRoom {
       case 'settings':
         if (!isHost || this.state) return;
         if (TIME_OPTS.includes(m.timeLimit)) this.timeLimit = m.timeLimit;
+        if (m.map != null) this.map = normMap(m.map);
         return this.broadcastRoom();
       case 'start':
         if (!isHost || this.state) return;
         if (this.seats.length < 2) return err('Cần ít nhất 2 người (có thể thêm máy)');
-        this.state = newGame(this.seats.map((s, i) => ({ name: s.name, bot: s.bot, char: s.char ?? i })), { timeLimit: this.timeLimit });
+        this.state = newGame(this.seats.map((s, i) => ({ name: s.name, bot: s.bot, char: s.char ?? i })), { timeLimit: this.timeLimit, map: this.map });
         this.lastTick = Date.now();
         this.broadcastRoom();
         this.schedule(0);

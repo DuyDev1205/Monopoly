@@ -23,7 +23,7 @@ const must = (cond, what) => { if (!cond) throw new Error('build.mjs: không tì
 must(html.includes('<html lang="vi">'), '<html lang="vi">');
 must(html.includes('<link rel="stylesheet" href="css/style.css">'), 'css/style.css');
 must(html.includes('<script type="module" src="js/app.js"></script>'), 'js/app.js');
-const theme = '<script>try{document.documentElement.dataset.td=JSON.parse(localStorage.getItem("ctp_td_theme"))||"sakura"}catch(e){document.documentElement.dataset.td="sakura"}</script>';
+const theme = '<script>try{document.documentElement.dataset.td=JSON.parse(localStorage.getItem("ctp_td_theme"))||"midnight"}catch(e){document.documentElement.dataset.td="midnight"}</script>';
 html = html
   .replace('<html lang="vi">', `<html lang="vi" data-skin="td" data-version="${pkg.version}">`)
   // app chạy offline: bỏ font Google, dùng font hệ thống (Segoe UI / SF Pro) như TDCaro

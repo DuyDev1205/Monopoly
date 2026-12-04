@@ -132,6 +132,9 @@
       <div id="resumeBox" class="resume hidden"><button id="btnResume" class="btn gold wide">▶ Tiếp tục ván đang chơi</button></div>
       <div class="sec-title">Người chơi <small>Bấm vào nhân vật để đổi</small></div>
       <div id="localPlayers" class="pgrid"></div>
+      <div class="sec-title">🗺️ Bản đồ <small>Tên ô, hành tinh &amp; thẻ cơ hội</small></div>
+      <div class="seg seg-map" id="mapSeg"><button type="button" data-map="vn" class="on">🇻🇳 Việt Nam</button><button type="button" data-map="cosmos">🪐 Hệ Mặt Trời</button></div>
+      <input type="hidden" id="localMap" value="vn">
       <div class="sec-title">⏱ Thời gian ván</div>
       <div class="seg" id="timeSeg"><button data-t="15">15 phút</button><button data-t="30">30 phút</button><button data-t="45">45 phút</button><button data-t="60" class="on">60 phút</button></div>
       <input type="hidden" id="localTime" value="60">
@@ -192,8 +195,12 @@
       <button id="btnShareLink" class="btn small">📤 Chia sẻ</button>
     </div>
     <div id="seatList" class="plist"></div>
+    <div id="lobbyMeta" class="lobby-meta"></div>
     <div id="hostCtl" class="row">
       <button id="btnAddBot" class="btn ghost">＋ Thêm máy</button>
+      <label class="sel">🗺️ Bản đồ
+        <select id="onMap"><option value="vn">🇻🇳 Việt Nam</option><option value="cosmos">🪐 Hệ Mặt Trời</option></select>
+      </label>
       <label class="sel">⏱ Thời gian
           <select id="onTime"><option value="15">15 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60" selected>60 phút</option></select>
         </label>
