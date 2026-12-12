@@ -94,13 +94,19 @@ function log(s, ev, text) {
   if (s.log.length > 80) s.log.splice(0, s.log.length - 80);
   ev.push({ t: 'msg', text });
 }
-function money(s, ev, pid, delta) {
+function money(s, ev, pid, delta, meta = null) {
   if (!delta) return;
-  s.players[pid].money += delta;
+  const p = s.players[pid];
+  p.money += delta;
+  if (p.money < 0 && delta < 0 && meta) {
+    p.debt = { by: meta.by ?? -1, tile: meta.tile ?? -1, amount: meta.amount ?? Math.abs(delta), cause: meta.cause || 'bank' };
+  } else if (p.money >= 0) {
+    p.debt = null;
+  }
   ev.push({ t: 'money', pid, delta });
 }
-function pay(s, ev, from, to, amount) {
-  money(s, ev, from, -amount);
+function pay(s, ev, from, to, amount, meta = null) {
+  money(s, ev, from, -amount, meta || { by: to, tile: -1, amount, cause: to >= 0 ? 'rent' : 'bank' });
   if (to >= 0) money(s, ev, to, amount);
 }
 function walk(s, ev, pid, steps) {
@@ -234,15 +240,22 @@ function autoLiquidate(s, ev, pid, creditor) {
   const p = s.players[pid];
   const tiles = ownedBy(s, pid).sort((a, b) => tileValue(s, a) - tileValue(s, b));
   while (p.money < 0 && tiles.length) sellTile(s, ev, pid, tiles.shift());
-  if (p.money < 0) bankrupt(s, ev, pid);
+  if (p.money < 0) bankrupt(s, ev, pid, creditor);
 }
 
-function bankrupt(s, ev, pid) {
+function bankrupt(s, ev, pid, fallbackCreditor = -1) {
   const p = s.players[pid];
-  ownedBy(s, pid).forEach((i) => { s.own[i] = { o: -1, lvl: 0 }; if (s.festival === i) s.festival = -1; ev.push({ t: 'build', tile: i }); });
-  p.out = true; p.money = 0;
-  log(s, ev, `💥 ${p.name} phá sản!`);
-  ev.push({ t: 'bankrupt', pid });
+  const lostTiles = ownedBy(s, pid);
+  const d = p.debt || {};
+  const by = Number.isInteger(d.by) && d.by >= 0 && d.by !== pid ? d.by : (fallbackCreditor >= 0 && fallbackCreditor !== pid ? fallbackCreditor : -1);
+  const tile = Number.isInteger(d.tile) ? d.tile : -1;
+  const amount = d.amount || Math.max(0, -p.money);
+  const cause = d.cause || (by >= 0 ? 'rent' : 'bank');
+  lostTiles.forEach((i) => { s.own[i] = { o: -1, lvl: 0 }; if (s.festival === i) s.festival = -1; });
+  p.out = true; p.money = 0; p.debt = null;
+  log(s, ev, by >= 0 ? `💥 ${s.players[by].name} kết liễu — ${p.name} phá sản!` : `💥 ${p.name} phá sản!`);
+  ev.push({ t: 'bankrupt', pid, by, tile, amount, cause, lostTiles, round: s.round, aliveLeft: alive(s).length });
+  lostTiles.forEach((i) => { ev.push({ t: 'build', tile: i }); });
   if (checkWin(s, ev, -1)) return;
   if (s.cur === pid) nextTurn(s, ev);
 }
@@ -266,7 +279,7 @@ function land(s, ev, pid, diceSum) {
       const rent = rentOf(s, i, diceSum);
       log(s, ev, `${p.name} trả ${fmt(rent)} tiền thuê ${t.name} cho ${owner.name}.`);
       ev.push({ t: 'rent', from: pid, to: o.o, tile: i, amount: rent });
-      pay(s, ev, pid, o.o, rent);
+      pay(s, ev, pid, o.o, rent, { by: o.o, tile: i, amount: rent, cause: 'rent' });
       if (p.money >= 0 && !(t.type === 'city' && o.lvl >= 4) && p.money >= buyoutCost(s, i)) {
         s.phase = 'buyout'; s.pending = { tile: i, cost: buyoutCost(s, i) };
         return;
@@ -278,7 +291,7 @@ function land(s, ev, pid, diceSum) {
       const tax = Math.max(TAX_MIN, Math.round((assets(s, pid) * TAX_RATE) / 5) * 5);
       log(s, ev, `${p.name} nộp ${M.taxLog} ${fmt(tax)}.`);
       ev.push({ t: 'tax', pid, tile: i, amount: tax });
-      money(s, ev, pid, -tax);
+      money(s, ev, pid, -tax, { by: -1, tile: i, amount: tax, cause: 'tax' });
       return proceed(s, ev);
     }
     case 'island': toIsland(s, ev, pid); return proceed(s, ev);
@@ -353,7 +366,7 @@ function drawCard(s, ev, pid, diceSum) {
   ev.push({ t: 'card', pid, text: c.text, kind: c.kind, amount: c.amount || 0, to: c.to });
   log(s, ev, `${M.chanceIcon} ${p.name}: ${c.text}`);
   switch (c.kind) {
-    case 'money': money(s, ev, pid, c.amount); return proceed(s, ev);
+    case 'money': money(s, ev, pid, c.amount, c.amount < 0 ? { by: -1, tile: p.pos, amount: -c.amount, cause: 'card' } : null); return proceed(s, ev);
     case 'move': goTo(s, ev, pid, c.to); return land(s, ev, pid, diceSum);
     case 'moveBy': walk(s, ev, pid, c.n); return land(s, ev, pid, diceSum);
     case 'nearestResort': {
@@ -374,15 +387,15 @@ function drawCard(s, ev, pid, diceSum) {
     case 'repairs': {
       let cost = 0;
       ownedBy(s, pid).forEach((k) => { const l = s.own[k].lvl; if (BOARD[k].type === 'city') cost += l >= 4 ? 3 * c.house + c.landmark : l * c.house; });
-      if (cost) money(s, ev, pid, -cost);
+      if (cost) money(s, ev, pid, -cost, { by: -1, tile: p.pos, amount: cost, cause: 'repairs' });
       log(s, ev, `${p.name} trả ${fmt(cost)} phí bảo trì ${M.houseLabel}.`);
       return proceed(s, ev);
     }
     case 'payEach':
-      alive(s).forEach((k) => { if (k !== pid) pay(s, ev, pid, k, c.amount); });
+      alive(s).forEach((k) => { if (k !== pid) pay(s, ev, pid, k, c.amount, { by: k, tile: p.pos, amount: c.amount, cause: 'card' }); });
       return proceed(s, ev);
     case 'collectEach':
-      alive(s).forEach((k) => { if (k !== pid) pay(s, ev, k, pid, c.amount); });
+      alive(s).forEach((k) => { if (k !== pid) pay(s, ev, k, pid, c.amount, { by: pid, tile: p.pos, amount: c.amount, cause: 'card' }); });
       return proceed(s, ev);
     default: return proceed(s, ev);
   }
@@ -561,7 +574,7 @@ export function apply(s, pid, a) {
       if (s.phase !== 'debt') return err('Chỉ bán khi đang nợ');
       if (tile < 0 || !s.own[tile] || s.own[tile].o !== pid) return err('Không phải đất của bạn');
       sellTile(s, ev, pid, tile);
-      if (p.money >= 0) proceed(s, ev);
+      if (p.money >= 0 || ownedBy(s, pid).length === 0) proceed(s, ev);
       break;
 
     case 'bankrupt':
@@ -575,7 +588,7 @@ export function apply(s, pid, a) {
 }
 
 // Thời lượng animation (ms) của một loạt sự kiện — client và server dùng chung
-export const ANIM = { dice: 1000, target: 550, step: 210, fly: 750, card: 3000, turn: 450, rent: 2000, buy: 2000, upgrade: 1900, buyout: 2200, tax: 1900, build: 700, fest: 1900, mono: 2600, fee: 1500, demolish: 2000, burn: 2000, bonus: 2000, rfest: 2000, sell: 1100 };
+export const ANIM = { dice: 1000, target: 550, step: 210, fly: 750, card: 3000, turn: 450, rent: 2000, buy: 2000, upgrade: 1900, buyout: 2200, tax: 1900, build: 700, fest: 1900, mono: 2600, fee: 1500, demolish: 2000, burn: 2000, bonus: 2000, rfest: 2000, sell: 1100, bankrupt: 4800 };
 export const BOT_THINK = 800;   // máy "nghĩ" trước mỗi hành động
 export function animTime(events) {
   let t = 0;
@@ -583,7 +596,7 @@ export function animTime(events) {
     if (e.t === 'dice') t += ANIM.dice;
     else if (e.t === 'move') t += e.path.length * ANIM.step + 80 + ANIM.target;
     else if (e.t === 'fly') t += ANIM.fly + ANIM.target;
-    else if (['rent', 'buy', 'buyout', 'tax', 'upgrade', 'fest', 'mono', 'fee', 'demolish', 'burn', 'bonus', 'rfest', 'sell'].includes(e.t)) t += ANIM[e.t];
+    else if (['rent', 'buy', 'buyout', 'tax', 'upgrade', 'fest', 'mono', 'fee', 'demolish', 'burn', 'bonus', 'rfest', 'sell', 'bankrupt'].includes(e.t)) t += ANIM[e.t];
     else if (e.t === 'build' && e.up) t += ANIM.build;
     else if (e.t === 'card') t += ANIM.card;
     else if (e.t === 'turn') t += ANIM.turn;

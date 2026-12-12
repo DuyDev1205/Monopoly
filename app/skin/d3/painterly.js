@@ -61,6 +61,7 @@ uniform sampler2D uBloom;
 uniform vec4 uParams;  // x=exposure, y=bloom, z=grade, w=vignette
 uniform vec4 uStyle;   // x=warmth, y=satBoost, z=invW, w=invH
 uniform vec4 uAa;      // x=edgeMinThr, y=edgeRelThr, z=subpixMax, w=maxBlend
+uniform vec4 uMood;    // x=desat (0..1), y=crimson (0..1), z=vigBoost (0..0.7), w=expBoost (-0.5..0.5)
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -198,10 +199,20 @@ void main() {
   vec3 g = applyEdgeAA(vUv, bloomAdd);
   g = mix(g, luxuryGrade(g, uStyle.x, uStyle.y), uParams.z);
 
+  // Cinematic mood grading (bankruptcy cutscene noir/crimson tint, hit flash) — zero extra pass cost
+  if (uMood.x > 0.001 || uMood.y > 0.001 || abs(uMood.w) > 0.001) {
+    float lum = dot(g, ${LW});
+    vec3 noir = vec3(lum * 0.96, lum * 0.94, lum * 1.04);
+    g = mix(g, noir, clamp(uMood.x, 0.0, 1.0));
+    vec3 crimsonEdge = vec3(1.16, 0.72, 0.78);
+    g = mix(g, g * crimsonEdge + vec3(0.08, 0.0, 0.02) * (1.0 - lum), clamp(uMood.y, 0.0, 1.0));
+    g *= max(0.2, 1.0 + uMood.w);
+  }
+
   // Vignette viền ngoài êm dịu hướng sự tập trung về bàn cờ trung tâm
   vec2 centered = (vUv - 0.5) * vec2(1.12, 1.02);
   float r = length(centered);
-  float vig = 1.0 - uParams.w * smoothstep(0.46, 0.98, r);
+  float vig = 1.0 - clamp(uParams.w + uMood.z, 0.0, 0.92) * smoothstep(0.46 - uMood.z * 0.22, 0.98, r);
   g *= vig;
 
   // Dither siêu nhỏ khử sọc màu trên nền không gian tối
@@ -231,6 +242,8 @@ export function createPainterlyPass(renderer) {
         else if (p && typeof p === 'object') Object.assign(state, p);
         state.enabled = false;
       },
+      setMood() {},
+      resetMood() {},
       render(scene, camera) {
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
@@ -311,46 +324,55 @@ export function createPainterlyPass(renderer) {
     return new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), opts);
   };
 
-  let curW = 0, curH = 0;
+  let curW = 0, curH = 0, curQuality = 2;
   let sceneRT = null, bloomA = null, bloomB = null;
+  const zeroBloomTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+  zeroBloomTex.needsUpdate = true;
 
-  const aaVec = msaaSamples >= 4
+  const aaHigh = msaaSamples >= 4
     ? new THREE.Vector4(0.055, 0.166, 0.0, 0.45)
     : (msaaSamples >= 2 ? new THREE.Vector4(0.042, 0.135, 0.18, 0.60) : new THREE.Vector4(0.0312, 0.10, 0.48, 0.75));
+  const aaVec = aaHigh.clone();
 
   const uBloomH = { uScene: { value: null }, uStep: { value: new THREE.Vector2() }, uThr: { value: state.threshold } };
   const uBloomV = { uTex: { value: null }, uStep: { value: new THREE.Vector2() } };
+  const moodCur = new THREE.Vector4(0, 0, 0, 0);
+  const moodTgt = new THREE.Vector4(0, 0, 0, 0);
+  let lastMoodT = performance.now();
   const uComp = {
     uScene: { value: null },
     uBloom: { value: null },
     uParams: { value: new THREE.Vector4(state.exposure, state.bloom, state.grade, state.vignette) },
     uStyle: { value: new THREE.Vector4(state.warmth, state.satBoost, 1, 1) },
     uAa: { value: aaVec },
+    uMood: { value: moodCur },
   };
 
   const mBloomH = mkMat(FS_BLOOM_H, uBloomH);
   const mBloomV = mkMat(FS_BLOOM_V, uBloomV);
   const mComp = mkMat(FS_COMPOSITE, uComp);
 
-  function ensureSize(w, h) {
+  function ensureSize(w, h, force = false) {
     w = Math.max(2, w | 0);
     h = Math.max(2, h | 0);
-    if (w === curW && h === curH && sceneRT) return;
+    if (!force && w === curW && h === curH && sceneRT) return;
     sceneRT?.dispose();
     bloomA?.dispose();
     bloomB?.dispose();
     curW = w;
     curH = h;
-    const hw = Math.max(2, w >> 1);
-    const hh = Math.max(2, h >> 1);
-    sceneRT = mkRT(w, h, { depth: true, samples: msaaSamples });
-    bloomA = mkRT(hw, hh);
-    bloomB = mkRT(hw, hh);
+    const shift = curQuality >= 2 ? 1 : 2;
+    const hw = Math.max(2, w >> shift);
+    const hh = Math.max(2, h >> shift);
+    const samples = curQuality === 0 ? Math.min(2, msaaSamples) : msaaSamples;
+    sceneRT = mkRT(w, h, { depth: true, samples });
+    bloomA = curQuality > 0 ? mkRT(hw, hh) : null;
+    bloomB = curQuality > 0 ? mkRT(hw, hh) : null;
 
     uBloomH.uScene.value = sceneRT.texture;
-    uBloomV.uTex.value = bloomA.texture;
+    uBloomV.uTex.value = bloomA ? bloomA.texture : zeroBloomTex;
     uComp.uScene.value = sceneRT.texture;
-    uComp.uBloom.value = bloomB.texture;
+    uComp.uBloom.value = bloomB ? bloomB.texture : zeroBloomTex;
   }
 
   const drawPass = (mat, target) => {
@@ -376,6 +398,22 @@ export function createPainterlyPass(renderer) {
       }
       if (!isHdr && state.threshold > 0.82) state.threshold = 0.78;
     },
+    setQuality(tier = 2) {
+      const q = Math.max(0, Math.min(2, tier | 0));
+      if (q === curQuality) return;
+      curQuality = q;
+      // Ở tier 1/0 tắt thêm FXAA hậu kỳ khi GPU đã có MSAA để cắt tới 17 lượt đọc texture mỗi pixel
+      if (q >= 2) aaVec.copy(aaHigh);
+      else if (q === 1) aaVec.set(aaHigh.x, aaHigh.y, 0, msaaSamples >= 2 ? 0 : aaHigh.w * 0.7);
+      else aaVec.set(0.1, 0.2, 0, 0);
+      if (curW > 1 && curH > 1) ensureSize(curW, curH, true);
+    },
+    setMood({ desat = 0, crimson = 0, vignetteBoost = 0, exposureBoost = 0 } = {}) {
+      moodTgt.set(desat, crimson, vignetteBoost, exposureBoost);
+    },
+    resetMood() {
+      moodTgt.set(0, 0, 0, 0);
+    },
     render(scene, camera) {
       if (!state.enabled) {
         renderer.setRenderTarget(null);
@@ -391,24 +429,34 @@ export function createPainterlyPass(renderer) {
       const prevAutoClear = renderer.autoClear;
       renderer.toneMapping = THREE.NoToneMapping;
 
-      // Pass 1: Render scene trực tiếp vào target HDR (không mờ hóa Kuwahara)
+      // Pass 1: Render scene trực tiếp vào target HDR
       renderer.setRenderTarget(sceneRT);
       renderer.autoClear = true;
       renderer.clear();
       renderer.render(scene, camera);
 
-      // Pass 2a/2b: Separable Soft Bloom nửa phân giải (chỉ 2 pass 5-tap siêu nhẹ)
-      const hw = bloomA.width;
-      const hh = bloomA.height;
-      uBloomH.uThr.value = state.threshold;
-      uBloomH.uStep.value.set(1.25 / hw, 0.0);
-      drawPass(mBloomH, bloomA);
+      // Pass 2a/2b: Separable Soft Bloom (bỏ qua hoàn toàn ở tier 0 Mượt 60 FPS -> tiết kiệm ~45% hậu kỳ GPU)
+      const doBloom = curQuality > 0 && bloomA && bloomB && state.bloom > 0.01;
+      if (doBloom) {
+        const hw = bloomA.width;
+        const hh = bloomA.height;
+        uBloomH.uThr.value = state.threshold;
+        uBloomH.uStep.value.set(1.25 / hw, 0.0);
+        drawPass(mBloomH, bloomA);
 
-      uBloomV.uStep.value.set(0.0, 1.25 / hh);
-      drawPass(mBloomV, bloomB);
+        uBloomV.uStep.value.set(0.0, 1.25 / hh);
+        drawPass(mBloomV, bloomB);
+        uComp.uBloom.value = bloomB.texture;
+      } else {
+        uComp.uBloom.value = zeroBloomTex;
+      }
 
-      // Pass 2c: Composite cuối ra màn hình chính (ACES + luxury warmth + edge focus vignette)
-      uComp.uParams.value.set(state.exposure, state.bloom, state.grade, state.vignette);
+      // Pass 2c: Composite cuối ra màn hình chính (ACES + luxury warmth + edge focus vignette + cinematic mood)
+      const nowM = performance.now();
+      const dtM = Math.min(0.05, Math.max(0.001, (nowM - lastMoodT) / 1000));
+      lastMoodT = nowM;
+      moodCur.lerp(moodTgt, 1 - Math.exp(-dtM * 6.5));
+      uComp.uParams.value.set(state.exposure, doBloom ? state.bloom : 0, state.grade, state.vignette);
       uComp.uStyle.value.set(state.warmth, state.satBoost, 1.0 / w, 1.0 / h);
       drawPass(mComp, null);
 
@@ -419,6 +467,7 @@ export function createPainterlyPass(renderer) {
       sceneRT?.dispose();
       bloomA?.dispose();
       bloomB?.dispose();
+      zeroBloomTex.dispose();
       mBloomH.dispose();
       mBloomV.dispose();
       mComp.dispose();

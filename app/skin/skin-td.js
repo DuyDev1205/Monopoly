@@ -157,7 +157,7 @@ const swatches = () => {
   TD_THEMES.forEach((t) => {
     const b = el('button', 'td-sw', `<span class="td-sw-prev" style="--bd:${t.board}"><img src="skin/art/thumb_${t.key}.webp" alt="${t.name}" draggable="false"><span class="td-sw-glow" style="--c:${t.a}"></span></span><small>${t.name}</small>`);
     b.dataset.k = t.key; b.type = 'button'; b.title = t.name;
-    b.addEventListener('click', () => setTheme(t.key));
+    b.addEventListener('click', () => { globalThis.__tdSfx?.uiSelect?.(); setTheme(t.key); });
     row.appendChild(b);
   });
   return box;
@@ -173,6 +173,7 @@ function dicePicker() {
     const b = el('button', 'td-die' + (k === cur ? ' on' : ''), `<img src="skin/dice/${k}.webp" alt="" draggable="false"><small>${n}</small>`);
     b.type = 'button'; b.title = n;
     b.addEventListener('click', () => {
+      globalThis.__tdSfx?.uiSelect?.();
       try { localStorage.setItem('ctp_dice', JSON.stringify(k)); } catch {}
       window.__td3d?.setDiceSkin?.(k);
       row.querySelectorAll('.td-die').forEach((x) => x.classList.toggle('on', x === b));
@@ -228,36 +229,7 @@ const PALETTE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill
 const INSP_ICON = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>';
 
 function setupThemeAndInspectUi() {
-  // 1) Đồng bộ nút Đổi giao diện trong Menu modal (app.js skip !IS_APP -> cầu nối trực tiếp sang 4 theme WLOP)
-  const box = $('#modalBox');
-  if (box) {
-    const decorateModal = () => {
-      const mTh = $('#mTheme', box);
-      if (!mTh || mTh.dataset.tdWired) return;
-      mTh.dataset.tdWired = '1';
-      const cur = themeObj(document.documentElement.dataset.td || 'midnight');
-      const nxt = themeObj(nextThemeKey(cur.key));
-      mTh.textContent = `🎨 Đổi giao diện (${cur.name} → ${nxt.name})`;
-      const row = el('div', 'td-mtheme-row');
-      TD_THEMES.forEach((t) => {
-        const pill = el('button', 'td-mpill' + (t.key === cur.key ? ' on' : ''), `<i style="background:${t.a}"></i><span>${t.name}</span>`);
-        pill.type = 'button'; pill.dataset.k = t.key;
-        pill.addEventListener('click', () => { setTheme(t.key, true); $('#modal')?.classList.add('hidden'); });
-        row.appendChild(pill);
-      });
-      mTh.after(row);
-    };
-    new MutationObserver(decorateModal).observe(box, { childList: true, subtree: true });
-    document.addEventListener('click', (e) => {
-      const mTh = e.target.closest?.('#mTheme');
-      if (!mTh) return;
-      e.stopImmediatePropagation(); e.preventDefault();
-      cycleTheme();
-      $('#modal')?.classList.add('hidden');
-    }, true);
-  }
-
-  // 2) Cho phép bấm trực tiếp vào avatar trên thẻ người chơi để Soi nhân vật 3D cận cảnh
+  // 1) Cho phép bấm trực tiếp vào avatar trên thẻ người chơi để Soi nhân vật 3D cận cảnh
   const playersBox = $('#players');
   if (playersBox) {
     const tagCards = () => playersBox.querySelectorAll('.pc .tk').forEach((av) => { av.title = 'Bấm để soi cận cảnh nhân vật 3D'; });

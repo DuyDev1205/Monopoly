@@ -1598,3 +1598,1199 @@ body[data-theme="halong"] .home-card { box-shadow: 0 10px 0 #9fcde3, 0 12px 0 #5
   .opt-ctrl-grid { grid-template-columns: 1fr; }
   .opt-footer-row { grid-template-columns: 1fr; }
 }
+
+/* =========================================================================
+   UNIFIED VFX CANVAS, VOLUME SLIDERS, CONFIRM / VICTORY MODALS & BANKRUPTCY CUTSCENE
+   ========================================================================= */
+
+.vfx-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  pointer-events: none;
+  display: block;
+}
+
+/* ---------- Volume Sliders inside Options Modal ---------- */
+.opt-vol-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.opt-vol-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(20, 26, 54, 0.78), rgba(11, 15, 34, 0.88));
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.opt-vol-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #dce6fa;
+}
+.opt-vol-top b {
+  font-variant-numeric: tabular-nums;
+  color: var(--opt-acc, #ecc054);
+}
+.opt-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--opt-acc, #ecc054) var(--val, 80%), rgba(255, 255, 255, 0.14) var(--val, 80%));
+  outline: none;
+  cursor: pointer;
+}
+.opt-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff9df, var(--opt-acc, #ecc054));
+  border: 2px solid #091024;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--opt-acc, #ecc054) 65%, transparent);
+  transition: transform 0.14s ease;
+}
+.opt-range::-webkit-slider-thumb:hover { transform: scale(1.16); }
+.opt-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fff9df, var(--opt-acc, #ecc054));
+  border: 2px solid #091024;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--opt-acc, #ecc054) 65%, transparent);
+}
+@media (max-width: 560px) {
+  .opt-vol-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Unified Confirm Dialog (replaces browser confirm) ---------- */
+.cfm-modal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 6px 2px 2px;
+}
+.cfm-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 92, 118, 0.28), rgba(120, 14, 38, 0.35));
+  border: 1.5px solid rgba(255, 110, 134, 0.48);
+  box-shadow: 0 10px 26px rgba(225, 29, 72, 0.25);
+}
+.cfm-icon.info {
+  background: radial-gradient(circle at 35% 30%, rgba(236, 192, 84, 0.26), rgba(80, 56, 14, 0.34));
+  border-color: rgba(236, 192, 84, 0.52);
+  box-shadow: 0 10px 26px rgba(236, 192, 84, 0.22);
+}
+.cfm-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+.cfm-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  opacity: 0.85;
+  max-width: 340px;
+}
+.cfm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+}
+.btn.danger {
+  background: linear-gradient(160deg, #e11d48, #881337) !important;
+  color: #fff5f7 !important;
+  border: 1px solid rgba(255, 150, 174, 0.55) !important;
+  --edge: #560921;
+  box-shadow: 0 10px 24px rgba(225, 29, 72, 0.38) !important;
+}
+
+/* ---------- Unified Victory Podium Modal ---------- */
+.win-modal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.win-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 12px 12px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 20%, rgba(245, 203, 91, 0.24), transparent 72%);
+  border: 1px solid rgba(245, 203, 91, 0.32);
+}
+.win-hero .av {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--c, #ffd55e);
+  box-shadow: 0 0 0 3px rgba(255, 213, 94, 0.55), 0 0 28px rgba(255, 213, 94, 0.42);
+}
+.win-hero h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  justify-content: center;
+}
+.win-reason {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(245, 203, 91, 0.16);
+  border: 1px solid rgba(245, 203, 91, 0.38);
+}
+.win-ranks {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.win-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  text-align: left;
+}
+.win-rank-row.first {
+  background: linear-gradient(135deg, rgba(245, 203, 91, 0.20), rgba(245, 203, 91, 0.06));
+  border-color: rgba(245, 203, 91, 0.48);
+}
+.win-rank-row.out { opacity: 0.62; }
+.win-rank-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  flex: none;
+  background: rgba(255, 255, 255, 0.10);
+}
+.win-rank-row.first .win-rank-num {
+  background: linear-gradient(135deg, #fff2be, #ecc054);
+  color: #1c1003;
+}
+.win-rank-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.win-rank-val {
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.win-modal .menu-list { width: 100%; }
+
+/* ---------- Player Card Debt Danger & Bankrupt Stamp States ---------- */
+.pc.debt-warn {
+  border-color: #ff385c !important;
+  animation: pcDebtPulse 1.15s ease-in-out infinite;
+}
+@keyframes pcDebtPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 56, 92, 0.65), 0 0 24px rgba(255, 56, 92, 0.38); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 56, 92, 0.95), 0 0 38px rgba(255, 56, 92, 0.68); }
+}
+.pc.out {
+  opacity: 0.62;
+  filter: grayscale(0.92) contrast(1.06);
+}
+.pc.out::before {
+  content: 'PHÁ SẢN';
+  position: absolute;
+  right: 12px;
+  top: -10px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #be123c, #58061a);
+  color: #ffe4ea;
+  border: 1px solid rgba(255, 130, 155, 0.65);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 1.8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+.pc.hit-pulse {
+  animation: pcHit 0.48s cubic-bezier(.2, 1.2, .4, 1);
+}
+@keyframes pcHit {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px) scale(1.03); }
+  40% { transform: translateX(7px) scale(0.99); }
+  62% { transform: translateX(-4px); }
+  82% { transform: translateX(3px); }
+}
+
+/* ---------- Hide HUD cleanly during Bankruptcy Cutscene ---------- */
+body.cs-active .topbar,
+body.cs-active .statusbar,
+body.cs-active .players,
+body.cs-active .hud,
+body.cs-active .side-panel,
+body.cs-active .chat,
+body.cs-active .banner,
+body.cs-active #td-insp-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.1s ease !important;
+}
+
+/* =========================================================================
+   4-PHASE ANIMATED VFX FINISHER CUTSCENE ("PHÁN QUYẾT PHÁ SẢN")
+   ========================================================================= */
+.cs-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+  perspective: 1200px;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  transition: opacity 0.42s ease;
+}
+.cs-layer.cs-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cs-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(62% 54% at 50% 48%, rgba(44, 5, 22, 0.34), rgba(6, 5, 16, 0.84) 64%, rgba(2, 2, 8, 0.96) 100%);
+  opacity: 0;
+  transition: opacity 0.36s ease;
+}
+.cs-layer.cs-p1 .cs-backdrop { opacity: 1; }
+.cs-layer.cs-p2 .cs-backdrop {
+  background:
+    radial-gradient(58% 50% at 50% 48%, rgba(72, 6, 28, 0.42), rgba(7, 4, 18, 0.88) 64%, rgba(2, 2, 8, 0.97) 100%);
+}
+.cs-layer.cs-p3 .cs-backdrop {
+  background:
+    radial-gradient(68% 58% at 50% 48%, rgba(56, 5, 24, 0.56), rgba(6, 4, 15, 0.90) 68%, rgba(2, 2, 8, 0.98) 100%);
+}
+
+.cs-energy-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow:
+    inset 0 0 110px rgba(255, 36, 78, 0.48),
+    inset 0 0 38px rgba(255, 213, 94, 0.22);
+  opacity: 0;
+  transition: opacity 0.32s ease;
+}
+.cs-layer.cs-p1 .cs-energy-vignette {
+  opacity: 0.78;
+  animation: csVignettePulse 1.35s ease-in-out infinite;
+}
+.cs-layer.cs-p2 .cs-energy-vignette {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 150px rgba(255, 34, 78, 0.72),
+    inset 0 0 56px rgba(255, 213, 94, 0.36);
+}
+@keyframes csVignettePulse {
+  0%, 100% { filter: brightness(0.92); }
+  50% { filter: brightness(1.32); }
+}
+
+.cs-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.024) 0 1px, transparent 1px 4px);
+  opacity: 0.52;
+}
+
+/* Widescreen Cinema 2.35:1 Letterbox Bars */
+.cs-letterbox {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: clamp(50px, 8.6vh, 80px);
+  background: linear-gradient(180deg, #04040b, #090615);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 28px;
+  transition: transform 0.38s cubic-bezier(.16, 1, .3, 1);
+}
+.cs-lb-top {
+  top: 0;
+  border-bottom: 1.5px solid rgba(255, 62, 102, 0.52);
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.78);
+  transform: translateY(-108%);
+}
+.cs-lb-bot {
+  bottom: 0;
+  border-top: 1.5px solid rgba(255, 213, 94, 0.48);
+  box-shadow: 0 -12px 38px rgba(0, 0, 0, 0.78);
+  transform: translateY(108%);
+  justify-content: space-between;
+  gap: 16px;
+}
+.cs-layer.cs-p1 .cs-lb-top,
+.cs-layer.cs-p1 .cs-lb-bot {
+  transform: translateY(0);
+}
+.cs-layer.cs-p4 .cs-lb-top { transform: translateY(-108%); }
+.cs-layer.cs-p4 .cs-lb-bot { transform: translateY(108%); }
+
+.cs-lb-tag {
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 5.5px;
+  color: #ffb0c0;
+  text-shadow: 0 0 18px rgba(255, 46, 88, 0.85);
+}
+.cs-stats {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #d8d2e8;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.42s ease 0.14s, transform 0.42s ease 0.14s;
+}
+.cs-layer.cs-p3 .cs-stats {
+  opacity: 1;
+  transform: translateY(0);
+}
+.cs-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cs-stats i { font-style: normal; }
+.cs-stats b { color: #ffe49c; font-weight: 800; }
+
+.cs-skip {
+  border: 1px solid rgba(255, 224, 146, 0.36);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8f0dc;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s ease, transform 0.3s ease, border-color 0.16s, background 0.16s;
+}
+.cs-skip.ready {
+  opacity: 0.94;
+  transform: translateY(0);
+}
+.cs-skip.ready:hover {
+  opacity: 1;
+  border-color: #ffd55e;
+  background: rgba(255, 213, 94, 0.20);
+}
+
+/* =========================================================================
+   MÀN 1: DẢI CUT-IN KẺ KẾT LIỄU KIỂU ANIME / PERSONA TỐC ĐỘ CAO
+   ========================================================================= */
+.cs-cutin-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+}
+.cs-cutin-bar {
+  position: relative;
+  width: 128vw;
+  min-height: clamp(148px, 24vh, 216px);
+  padding: 18px 14vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    linear-gradient(105deg,
+      rgba(9, 6, 22, 0.95) 0%,
+      color-mix(in srgb, var(--cs-acc, #ff2e58) 42%, #19071a) 36%,
+      rgba(130, 12, 42, 0.92) 64%,
+      rgba(8, 5, 18, 0.96) 100%);
+  border-top: 2.5px solid #ffd55e;
+  border-bottom: 2.5px solid #ff2e58;
+  box-shadow:
+    0 0 68px rgba(255, 42, 85, 0.62),
+    0 24px 70px rgba(0, 0, 0, 0.85),
+    inset 0 0 42px rgba(255, 213, 94, 0.22);
+  transform: rotate(-4.2deg) translateX(-115%) skewX(-12deg);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.cs-layer.cs-p1 .cs-cutin-bar {
+  animation: csCutinIn 0.84s cubic-bezier(.14, .96, .28, 1) forwards;
+}
+.cs-layer.cs-p2 .cs-cutin-bar {
+  animation: csCutinOut 0.28s cubic-bezier(.55, 0, .92, .45) forwards;
+}
+@keyframes csCutinIn {
+  0%   { transform: rotate(-4.2deg) translateX(-110%) skewX(-18deg) scaleY(0.55); opacity: 0; }
+  22%  { transform: rotate(-4.2deg) translateX(2%) skewX(-10deg) scaleY(1.06); opacity: 1; }
+  34%  { transform: rotate(-4.2deg) translateX(-1%) skewX(-12deg) scaleY(1); opacity: 1; }
+  100% { transform: rotate(-4.2deg) translateX(2.4%) skewX(-12deg) scaleY(1); opacity: 1; }
+}
+@keyframes csCutinOut {
+  0%   { transform: rotate(-4.2deg) translateX(2.4%) skewX(-12deg) scaleY(1); opacity: 1; }
+  100% { transform: rotate(-4.2deg) translateX(118%) skewX(-24deg) scaleY(0.18); opacity: 0; }
+}
+
+.cs-cutin-streak {
+  position: absolute;
+  inset: -20% -10%;
+  background:
+    repeating-linear-gradient(95deg,
+      transparent 0 44px,
+      rgba(255, 238, 170, 0.14) 44px 52px,
+      transparent 52px 118px,
+      rgba(255, 46, 88, 0.22) 118px 134px);
+  animation: csStreakRun 0.55s linear infinite;
+  pointer-events: none;
+}
+@keyframes csStreakRun {
+  from { transform: translateX(-140px); }
+  to   { transform: translateX(140px); }
+}
+
+.cs-cutin-inner {
+  position: relative;
+  z-index: 2;
+  width: min(860px, 86vw);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(18px, 3.2vw, 38px);
+  transform: skewX(12deg);
+}
+
+.cs-cutin-av {
+  position: relative;
+  flex: none;
+  width: clamp(106px, 14vw, 154px);
+  height: clamp(106px, 14vw, 154px);
+  border-radius: 26px;
+  border: 3px solid #ffd55e;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cs-acc, #ff2e58) 52%, #19102c), #080614);
+  box-shadow:
+    0 0 36px rgba(255, 213, 94, 0.65),
+    0 14px 36px rgba(0, 0, 0, 0.78);
+  display: grid;
+  place-items: center;
+  overflow: visible;
+}
+.cs-cutin-av > svg,
+.cs-cutin-av > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 23px;
+  object-fit: cover;
+  overflow: hidden;
+}
+.cs-bank-emblem {
+  font-size: clamp(48px, 7vw, 72px);
+  filter: drop-shadow(0 0 22px rgba(255, 213, 94, 0.9));
+}
+
+/* Chớp sao lóe mắt Anime (4-point Eye Glint Star Flare) */
+.cs-glint-star {
+  position: absolute;
+  top: 22%;
+  right: 12%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 18px #ffffff, 0 0 40px #ffd55e, 0 0 65px #ff2e58;
+  opacity: 0;
+  transform: scale(0) rotate(0deg);
+  pointer-events: none;
+}
+.cs-glint-star::before,
+.cs-glint-star::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: linear-gradient(90deg, transparent, #ffffff 42%, #ffd55e 50%, #ffffff 58%, transparent);
+  transform: translate(-50%, -50%);
+}
+.cs-glint-star::before { width: 140px; height: 4px; border-radius: 99px; }
+.cs-glint-star::after  { width: 4px; height: 96px; border-radius: 99px; background: linear-gradient(180deg, transparent, #ffffff 42%, #ffd55e 50%, #ffffff 58%, transparent); }
+.cs-layer.cs-p1 .cs-glint-star {
+  animation: csGlintPop 0.66s cubic-bezier(.18, .92, .32, 1) 0.16s forwards;
+}
+@keyframes csGlintPop {
+  0%   { opacity: 0; transform: scale(0.1) rotate(-30deg); }
+  32%  { opacity: 1; transform: scale(1.35) rotate(12deg); }
+  70%  { opacity: 0.92; transform: scale(0.95) rotate(26deg); }
+  100% { opacity: 0; transform: scale(0.2) rotate(55deg); }
+}
+
+.cs-cutin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.cs-cutin-kicker {
+  font-size: clamp(10.5px, 1.25vw, 13px);
+  font-weight: 900;
+  letter-spacing: 3.6px;
+  color: #ffe28a;
+  text-shadow: 0 0 14px rgba(255, 213, 94, 0.72);
+}
+.cs-cutin-title {
+  font-size: clamp(22px, 3.6vw, 46px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.04;
+  letter-spacing: 1.4px;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ffffff 0%, #fff0bd 46%, #ff8ea4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 5px 18px rgba(255, 34, 78, 0.85));
+}
+.cs-cutin-sub {
+  font-size: clamp(12.5px, 1.5vw, 16px);
+  font-weight: 700;
+  color: #f4e8ee;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+
+/* =========================================================================
+   MÀN 2: KHÓA MỤC TIÊU + VƯƠNG MIỆN + LIÊN HOÀN 3 NHÁT CHÉM + VỠ KÍNH
+   ========================================================================= */
+.cs-target-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1.36);
+  transition: opacity 0.2s ease, transform 0.26s cubic-bezier(.16, 1, .3, 1);
+}
+.cs-layer.cs-p2 .cs-target-stage {
+  opacity: 1;
+  transform: scale(1);
+}
+.cs-layer.cs-p3 .cs-target-stage {
+  opacity: 0;
+  transform: scale(0.72);
+  transition: opacity 0.22s ease, transform 0.24s ease;
+}
+
+/* Vòng ngắm Laser Khóa Mục Tiêu */
+.cs-lock-rings {
+  position: absolute;
+  width: clamp(275px, 38vw, 410px);
+  height: clamp(275px, 38vw, 410px);
+  display: grid;
+  place-items: center;
+  transition: transform 0.34s ease-out, opacity 0.34s ease-out;
+}
+.cs-lock-r1,
+.cs-lock-r2,
+.cs-lock-cross {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.cs-lock-r1 {
+  border: 2.5px dashed rgba(255, 56, 92, 0.88);
+  box-shadow: 0 0 28px rgba(255, 46, 88, 0.45), inset 0 0 24px rgba(255, 46, 88, 0.22);
+  animation: csSpinCW 4.2s linear infinite;
+}
+.cs-lock-r2 {
+  inset: 14%;
+  border: 2px solid transparent;
+  border-top-color: #ffd55e;
+  border-bottom-color: #ffd55e;
+  box-shadow: 0 0 22px rgba(255, 213, 94, 0.55);
+  animation: csSpinCCW 2.6s linear infinite;
+}
+.cs-lock-cross {
+  border-radius: 0;
+}
+.cs-lock-cross::before,
+.cs-lock-cross::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: linear-gradient(90deg, transparent, rgba(255, 76, 110, 0.9) 20%, transparent 44%, transparent 56%, rgba(255, 76, 110, 0.9) 80%, transparent);
+  transform: translate(-50%, -50%);
+}
+.cs-lock-cross::before { width: 118%; height: 2px; }
+.cs-lock-cross::after  { width: 2px; height: 118%; background: linear-gradient(180deg, transparent, rgba(255, 213, 94, 0.9) 20%, transparent 44%, transparent 56%, rgba(255, 213, 94, 0.9) 80%, transparent); }
+
+.cs-layer.cs-hit1 .cs-lock-rings { transform: scale(0.94); }
+.cs-layer.cs-hit2 .cs-lock-rings { transform: scale(0.88); }
+.cs-layer.cs-hit3 .cs-lock-rings { transform: scale(0.82); }
+.cs-layer.cs-shattered .cs-lock-rings {
+  transform: scale(1.9);
+  opacity: 0;
+}
+@keyframes csSpinCW  { to { transform: rotate(360deg); } }
+@keyframes csSpinCCW { to { transform: rotate(-360deg); } }
+
+/* Vương miện vỡ đôi trên đầu nạn nhân */
+.cs-crown-stage {
+  position: relative;
+  z-index: 3;
+  width: clamp(86px, 10.5vw, 122px);
+  margin-bottom: -12px;
+  filter: drop-shadow(0 0 22px rgba(255, 213, 94, 0.68));
+}
+.cs-crown-svg { width: 100%; height: auto; overflow: visible; }
+.cs-crown-l,
+.cs-crown-r,
+.cs-crown-base {
+  transition: transform 0.56s cubic-bezier(.16, .92, .28, 1), opacity 0.52s ease;
+  transform-origin: center;
+}
+.cs-layer.cs-hit2 .cs-crown-l { transform: translate(-5px, -2px) rotate(-6deg); }
+.cs-layer.cs-hit2 .cs-crown-r { transform: translate(5px, -2px) rotate(6deg); }
+.cs-layer.cs-hit3 .cs-crown-l { transform: translate(-12px, -5px) rotate(-13deg); }
+.cs-layer.cs-hit3 .cs-crown-r { transform: translate(12px, -4px) rotate(14deg); }
+.cs-layer.cs-shattered .cs-crown-l {
+  transform: translate(-84px, -42px) rotate(-58deg);
+  opacity: 0;
+}
+.cs-layer.cs-shattered .cs-crown-r {
+  transform: translate(86px, -26px) rotate(62deg);
+  opacity: 0;
+}
+.cs-layer.cs-shattered .cs-crown-base {
+  transform: translateY(48px) scaleX(0.55);
+  opacity: 0;
+}
+
+/* Chân dung Nạn nhân + Hiệu ứng RGB Glitch & Vỡ Kính */
+.cs-target-frame {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.cs-target-av {
+  position: relative;
+  width: clamp(146px, 19vw, 206px);
+  height: clamp(146px, 19vw, 206px);
+  border-radius: 28px;
+  overflow: hidden;
+  border: 3px solid var(--cs-vic, #ff476f);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cs-vic, #ff476f) 38%, #161028), #070612);
+  box-shadow:
+    0 20px 56px rgba(0, 0, 0, 0.85),
+    0 0 38px rgba(255, 46, 88, 0.55);
+  transition: transform 0.34s ease, opacity 0.34s ease, filter 0.25s ease, border-color 0.16s ease;
+}
+.cs-av-layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.cs-av-layer svg,
+.cs-av-layer img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cs-av-r,
+.cs-av-c {
+  opacity: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transition: transform 0.08s ease, opacity 0.12s ease;
+}
+.cs-av-r { filter: sepia(1) saturate(6) hue-rotate(-34deg) brightness(1.15); }
+.cs-av-c { filter: sepia(1) saturate(6) hue-rotate(155deg) brightness(1.15); }
+
+/* Nhịp giật RGB mạnh dần theo 3 nhát chém */
+.cs-layer.cs-hit1 .cs-target-frame { animation: csHitJolt1 0.26s ease-out; }
+.cs-layer.cs-hit1 .cs-av-r { opacity: 0.72; transform: translate(-9px, -3px); }
+.cs-layer.cs-hit1 .cs-av-c { opacity: 0.65; transform: translate(9px, 3px); }
+.cs-layer.cs-hit1 .cs-target-av { border-color: #ffd55e; }
+
+.cs-layer.cs-hit2 .cs-target-frame { animation: csHitJolt2 0.28s ease-out; }
+.cs-layer.cs-hit2 .cs-av-r { opacity: 0.84; transform: translate(15px, -5px); }
+.cs-layer.cs-hit2 .cs-av-c { opacity: 0.78; transform: translate(-15px, 5px); }
+.cs-layer.cs-hit2 .cs-target-av { border-color: #ff2e58; box-shadow: 0 0 58px rgba(255, 42, 85, 0.85); }
+
+.cs-layer.cs-hit3 .cs-target-frame { animation: csHitJolt3 0.28s ease-out; }
+.cs-layer.cs-hit3 .cs-av-r { opacity: 0.94; transform: translate(-22px, 6px); }
+.cs-layer.cs-hit3 .cs-av-c { opacity: 0.90; transform: translate(22px, -6px); }
+.cs-layer.cs-hit3 .cs-target-av {
+  border-color: #ffffff;
+  filter: contrast(1.22) saturate(1.25);
+  box-shadow: 0 0 78px rgba(255, 255, 255, 0.85), 0 0 110px rgba(255, 42, 85, 0.95);
+}
+
+.cs-layer.cs-shattered .cs-target-av {
+  animation: csPortraitShatter 0.42s cubic-bezier(.18, .92, .25, 1) forwards;
+}
+@keyframes csHitJolt1 {
+  0%   { transform: translate(0, 0) rotate(0deg); }
+  25%  { transform: translate(-20px, -8px) rotate(-5deg) scale(1.06); }
+  60%  { transform: translate(12px, 4px) rotate(3deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+@keyframes csHitJolt2 {
+  0%   { transform: translate(0, 0) rotate(0deg); }
+  25%  { transform: translate(26px, -10px) rotate(6deg) scale(1.08); }
+  60%  { transform: translate(-16px, 6px) rotate(-4deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+@keyframes csHitJolt3 {
+  0%   { transform: translate(0, 0) scale(1); }
+  20%  { transform: translate(-24px, 10px) rotate(-7deg) scale(1.12); }
+  48%  { transform: translate(22px, -10px) rotate(6deg) scale(0.95); }
+  75%  { transform: translate(-12px, 5px) rotate(-3deg); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes csPortraitShatter {
+  0%   { transform: scale(1.06); opacity: 1; filter: brightness(2.4) contrast(1.6); }
+  28%  { transform: scale(1.18) rotate(-4deg); opacity: 0.96; filter: grayscale(0.85) contrast(1.4); }
+  100% { transform: scale(1.42) rotate(7deg); opacity: 0; filter: grayscale(1) blur(8px); }
+}
+
+.cs-crack-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transform: scale(1.22);
+  transition: opacity 0.14s ease, transform 0.2s cubic-bezier(.16, 1, .3, 1);
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(255, 56, 92, 0.95));
+  z-index: 3;
+}
+.cs-layer.cs-hit2 .cs-crack-svg { opacity: 0.52; transform: scale(1.04); }
+.cs-layer.cs-hit3 .cs-crack-svg { opacity: 0.92; transform: scale(1); }
+.cs-layer.cs-shattered .cs-crack-svg { opacity: 1; transform: scale(1.08); filter: drop-shadow(0 0 14px #ffffff); }
+
+.cs-target-name {
+  font-size: clamp(19px, 2.3vw, 26px);
+  font-weight: 900;
+  color: #fff6ea;
+  letter-spacing: 0.8px;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.95), 0 0 18px rgba(255, 46, 88, 0.6);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.cs-target-hit-tag {
+  padding: 4px 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #ffe8a6;
+  background: rgba(16, 8, 28, 0.88);
+  border: 1.5px solid rgba(255, 213, 94, 0.65);
+  box-shadow: 0 0 22px rgba(255, 213, 94, 0.35);
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, opacity 0.22s ease;
+}
+.cs-layer.cs-hit1 .cs-target-hit-tag,
+.cs-layer.cs-hit2 .cs-target-hit-tag {
+  color: #ffffff;
+  background: linear-gradient(135deg, #d91b48, #6b0822);
+  border-color: #ffd55e;
+  transform: scale(1.12);
+}
+.cs-layer.cs-hit3 .cs-target-hit-tag {
+  color: #1a060c;
+  background: linear-gradient(135deg, #fff6cf, #ffd55e);
+  border-color: #ffffff;
+  box-shadow: 0 0 34px rgba(255, 213, 94, 0.95);
+  transform: scale(1.24);
+}
+.cs-layer.cs-shattered .cs-target-name,
+.cs-layer.cs-shattered .cs-target-hit-tag {
+  opacity: 0;
+  transform: translateY(14px) scale(0.85);
+}
+
+/* =========================================================================
+   MÀN 3: CHỮ 3D "PHÁ SẢN" LAO ĐẬP TỪNG CHỮ + VẾT CHÉM + BẢNG ĐỐI CHIẾU ĐỘNG
+   ========================================================================= */
+.cs-finale-stage {
+  position: relative;
+  z-index: 6;
+  width: min(980px, 94vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(18px, 3.4vh, 36px);
+  padding: 68px 16px 78px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.36s cubic-bezier(.55, 0, .85, .35), filter 0.36s ease;
+}
+.cs-layer.cs-p3 .cs-finale-stage {
+  opacity: 1;
+  pointer-events: auto;
+}
+.cs-layer.cs-p4 .cs-finale-stage {
+  opacity: 0;
+  transform: scale(0.72);
+  filter: blur(8px);
+}
+
+.cs-title-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.cs-title-kicker {
+  padding: 4px 16px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #ffe399;
+  background: rgba(112, 10, 36, 0.72);
+  border: 1px solid rgba(255, 213, 94, 0.48);
+  box-shadow: 0 0 26px rgba(255, 42, 85, 0.55);
+  opacity: 0;
+  transform: translateY(-16px) scale(0.86);
+  transition: opacity 0.34s ease 0.06s, transform 0.36s cubic-bezier(.16, 1, .3, 1) 0.06s;
+}
+.cs-layer.cs-p3 .cs-title-kicker {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.cs-title-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 950px;
+  padding: 6px 26px;
+}
+.cs-ch {
+  display: inline-block;
+  font-size: clamp(50px, 8.8vw, 112px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: 2px;
+  background: linear-gradient(180deg, #fffdf4 0%, #ffe396 28%, #ff5278 66%, #be0b36 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
+    drop-shadow(0 0 26px rgba(255, 42, 85, 0.85));
+  opacity: 0;
+  transform: translate3d(0, -48px, 260px) scale(2.45) rotateX(-36deg);
+  will-change: transform, opacity;
+}
+.cs-ch-gap {
+  display: inline-block;
+  width: clamp(16px, 2.8vw, 38px);
+}
+.cs-layer.cs-p3 .cs-ch {
+  animation:
+    csLetterSlam 0.44s cubic-bezier(.16, .95, .28, 1.12) calc(var(--ci, 0) * 54ms) forwards,
+    csLetterGlow 2.1s ease-in-out calc(0.62s + var(--ci, 0) * 54ms) infinite;
+}
+@keyframes csLetterSlam {
+  0%   { opacity: 0; transform: translate3d(0, -56px, 280px) scale(2.5) rotateX(-40deg); }
+  58%  { opacity: 1; transform: translate3d(0, 6px, 0) scale(0.92) rotateX(6deg); }
+  82%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.04) rotateX(-2deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotateX(0deg); }
+}
+@keyframes csLetterGlow {
+  0%, 100% {
+    filter:
+      drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
+      drop-shadow(0 0 24px rgba(255, 42, 85, 0.82));
+  }
+  50% {
+    filter:
+      drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
+      drop-shadow(0 0 42px rgba(255, 213, 94, 0.92));
+  }
+}
+
+/* Vết chém năng lượng sáng rực cắt ngang chữ PHÁ SẢN */
+.cs-title-slash {
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  top: 52%;
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #ff2e58 18%, #ffffff 50%, #ffd55e 76%, transparent);
+  box-shadow: 0 0 22px #ffffff, 0 0 44px #ff2e58, 0 0 72px rgba(255, 213, 94, 0.85);
+  transform: rotate(-5.5deg) scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+}
+.cs-layer.cs-p3 .cs-title-slash {
+  animation: csTitleSlashSweep 0.72s cubic-bezier(.16, 1, .3, 1) 0.42s forwards;
+}
+@keyframes csTitleSlashSweep {
+  0%   { transform: rotate(-5.5deg) scaleX(0); opacity: 1; height: 10px; }
+  38%  { transform: rotate(-5.5deg) scaleX(1.04); opacity: 1; height: 12px; }
+  100% { transform: rotate(-5.5deg) scaleX(1); opacity: 0.42; height: 2.5px; }
+}
+
+.cs-title-sub {
+  font-size: clamp(12px, 1.45vw, 15.5px);
+  font-weight: 800;
+  letter-spacing: 2.6px;
+  color: #f9e9d0;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.36s ease 0.32s, transform 0.38s cubic-bezier(.16, 1, .3, 1) 0.32s;
+}
+.cs-layer.cs-p3 .cs-title-sub {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Bảng đối chiếu gọn gàng phía dưới chữ PHÁ SẢN — tuyệt đối không chồng lấp */
+.cs-summary-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2vw, 20px);
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.cs-mini-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px 10px 11px;
+  border-radius: 18px;
+  min-width: clamp(238px, 31vw, 336px);
+  max-width: min(390px, 90vw);
+  background: linear-gradient(155deg, rgba(19, 18, 40, 0.92), rgba(7, 7, 19, 0.96));
+  border: 1.5px solid color-mix(in srgb, var(--pcol, #ffd55e) 58%, rgba(255, 232, 180, 0.32));
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.8),
+    0 0 30px color-mix(in srgb, var(--pcol, #ffd55e) 24%, transparent),
+    inset 0 1px 0 rgba(255, 244, 214, 0.22);
+  backdrop-filter: blur(16px);
+  opacity: 0;
+}
+.cs-mini-killer {
+  transform: translateX(-48px) scale(0.92);
+  transition: opacity 0.38s ease 0.34s, transform 0.44s cubic-bezier(.16, 1, .3, 1) 0.34s;
+}
+.cs-mini-victim {
+  border-color: rgba(255, 56, 92, 0.68);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.84),
+    0 0 32px rgba(255, 42, 85, 0.32),
+    inset 0 1px 0 rgba(255, 214, 224, 0.18);
+  transform: translateX(48px) scale(0.92);
+  transition: opacity 0.38s ease 0.4s, transform 0.44s cubic-bezier(.16, 1, .3, 1) 0.4s;
+}
+.cs-layer.cs-p3 .cs-mini-killer,
+.cs-layer.cs-p3 .cs-mini-victim {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.cs-mini-av {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  overflow: hidden;
+  border: 2px solid var(--pcol, #ffd55e);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--pcol, #ffd55e) 38%, #151734), #080915);
+  display: grid;
+  place-items: center;
+}
+.cs-mini-av > svg,
+.cs-mini-av > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cs-mini-av-dead {
+  border-color: #ff385c;
+}
+.cs-mini-av-dead > svg:not(.cs-crack-svg),
+.cs-mini-av-dead > img {
+  filter: grayscale(0.88) contrast(1.12);
+}
+.cs-mini-av-dead .cs-crack-svg {
+  opacity: 0.92 !important;
+  transform: scale(1) !important;
+}
+
+.cs-mini-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+  text-align: left;
+}
+.cs-mini-role {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 1.8px;
+  color: #ffd976;
+}
+.cs-mini-role.dead {
+  color: #ff7a96;
+}
+.cs-mini-info b {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff8ec;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cs-mini-info small {
+  font-size: 11.5px;
+  color: #c5bdd8;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.cs-mini-val {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.cs-mini-val.pos {
+  color: #86f5bc;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.42);
+}
+.cs-mini-val.neg {
+  color: #ff9eb2;
+  background: rgba(225, 29, 72, 0.22);
+  border: 1px solid rgba(255, 72, 106, 0.5);
+}
+
+.cs-dock-vs {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  background: linear-gradient(145deg, rgba(255, 213, 94, 0.25), rgba(255, 42, 85, 0.35));
+  border: 1.5px solid rgba(255, 213, 94, 0.72);
+  box-shadow: 0 0 24px rgba(255, 46, 88, 0.65);
+  opacity: 0;
+  transform: scale(0.3) rotate(-45deg);
+  transition: opacity 0.32s ease 0.42s, transform 0.42s cubic-bezier(.16, 1.2, .3, 1) 0.42s;
+}
+.cs-layer.cs-p3 .cs-dock-vs {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+@media (max-width: 720px) {
+  .cs-cutin-inner { flex-direction: column; text-align: center; gap: 10px; }
+  .cs-cutin-copy { align-items: center; }
+  .cs-cutin-av { width: 88px; height: 88px; }
+  .cs-target-av { width: 132px; height: 132px; }
+  .cs-crown-stage { width: 76px; }
+  .cs-summary-dock { flex-direction: column; gap: 8px; }
+  .cs-dock-vs { width: 30px; height: 30px; font-size: 14px; }
+  .cs-mini-card { width: min(330px, 90vw); padding: 8px 12px; }
+  .cs-mini-av { width: 46px; height: 46px; }
+  .cs-lb-bot { flex-direction: column; height: auto; padding: 8px 12px; gap: 6px; }
+  .cs-stats { justify-content: center; gap: 10px; font-size: 11.5px; }
+}
+
+.opt-ctrl-vfx {
+  border-color: rgba(255, 72, 108, 0.44) !important;
+  background: linear-gradient(135deg, rgba(130, 14, 46, 0.34), rgba(20, 14, 38, 0.72)) !important;
+}
+.opt-ctrl-vfx:hover {
+  border-color: #ffd55e !important;
+  box-shadow: 0 0 24px rgba(255, 46, 88, 0.32) !important;
+}

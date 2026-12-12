@@ -796,8 +796,9 @@ function styleBackdropGlb(root, themeKey) {
   });
   root.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
+    // Các quần thể kiến trúc & thuyền ở bán kính r=9..11 nằm ngoài shadow frustum [-8.2, 8.2] -> tắt castShadow/receiveShadow để cắt hàng nghìn draw-call shadow thừa mỗi frame!
+    o.castShadow = false;
+    o.receiveShadow = false;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     mats.forEach((mt) => {
       if (!mt) return;
@@ -2603,7 +2604,7 @@ export function buildBackdrop(scene) {
 
   buildSanctumWorld(scene);
 
-  // Tối ưu 60 FPS: Reflector 512x512, multisample: 0 (~4x nhẹ hơn GPU) và tắt hoàn toàn khi ở theme Vũ Trụ
+  // Tối ưu 60 FPS: Reflector 512x512, multisample: 0, tự hạ nhịp còn 30Hz/20Hz (giảm ~40% draw calls 3D) và tắt ở mức Mượt/Vũ Trụ/Cutscene
   water = new Reflector(new THREE.PlaneGeometry(60, 60), {
     shader: REFL_SHADER, textureWidth: 512, textureHeight: 512, clipBias: 0.003, multisample: 0,
   });
@@ -2611,19 +2612,41 @@ export function buildBackdrop(scene) {
   water.material.uniforms.noiseTex.value = noise();
   water.rotation.x = -Math.PI / 2; water.position.y = WATER_Y - 0.002; water.renderOrder = -500; water.name = 'lake';
   const orig = water.onBeforeRender;
+  let reflFrame = 0;
+  let reflHasPainted = false;
+  const _reflHide = [null, null, null, null];
+  const _reflVis = [false, false, false, false];
   water.onBeforeRender = function (renderer, sc, camera) {
-    if (ctx.outlinePass || isSpaceMode) return;
-    // Ẩn các lớp sát mặt phẳng nước (vòng sóng, hạt gần, shimmer dưới mặt nước) khi kết xuất phản chiếu gương
-    const hide = [quad, petals, wakeMesh, themeFX.ocean.shimmerInst].filter(Boolean);
-    const prevVis = hide.map((o) => o.visible);
-    hide.forEach((o) => { o.visible = false; });
+    if (ctx.outlinePass || isSpaceMode || ctx.cutsceneActive) return;
+    const tier = ctx.perfTier ?? 2;
+    if (tier <= 0) return;
+    // Mức Cao: cập nhật gương mặt hồ ở 30Hz (2 frame/lần); Mức Cân bằng: 20Hz (3 frame/lần) -> mắt không thấy khác biệt trên nước gợn sóng nhưng GPU nhẹ gần gấp đôi!
+    const stride = tier >= 2 ? 2 : 3;
+    if (reflHasPainted && (reflFrame++ % stride) !== 0) return;
+    reflHasPainted = true;
+    // Tái sử dụng mảng ẩn cố định (0 cấp phát GC mỗi frame)
+    _reflHide[0] = quad;
+    _reflHide[1] = petals;
+    _reflHide[2] = wakeMesh;
+    _reflHide[3] = themeFX.ocean.shimmerInst;
+    for (let i = 0; i < 4; i++) {
+      const o = _reflHide[i];
+      if (o) { _reflVis[i] = o.visible; o.visible = false; }
+    }
     ctx.inReflect = true;
     orig.call(this, renderer, sc, camera);
     ctx.inReflect = false;
-    hide.forEach((o, i) => { o.visible = prevVis[i]; });
+    for (let i = 0; i < 4; i++) {
+      const o = _reflHide[i];
+      if (o) o.visible = _reflVis[i];
+    }
   };
   scene.add(water);
   return { quad, water };
+}
+
+export function setBackdropQuality(tier = 2) {
+  if (water) water.visible = !isSpaceMode && tier > 0;
 }
 
 export function setBackdropTheme(key, T) {
@@ -2651,7 +2674,7 @@ export function setBackdropTheme(key, T) {
   u.waterMix.value.set(...(T.waterMix || [0.4, 0.85]));
   if (water) {
     water.material.uniforms.tint.value.set(T.refl || '#3d4c9c');
-    water.visible = !isSpace;
+    water.visible = !isSpace && (ctx.perfTier ?? 2) > 0;
   }
 
   Object.keys(worldGroups).forEach((k) => {

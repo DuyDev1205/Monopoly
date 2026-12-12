@@ -5,6 +5,9 @@ import { botAction } from './bot.js';
 import { HostNet, GuestNet } from './net.js';
 import { charSVG, CHARACTERS, EMOTIONS, startPortraitRig } from './characters.js';
 import { createMusic } from './music.js';
+import { createAudio } from './audio.js';
+import { createVFX } from './vfx.js';
+import { createCutsceneManager } from './cutscene.js';
 
 // ---------- tiện ích ----------
 const $ = (s) => document.querySelector(s);
@@ -29,39 +32,25 @@ function showScreen(id) {
   G?.setMode(id === 'game' ? 'game' : 'home');
 }
 
-// ---------- âm thanh (tổng hợp, không cần file) ----------
+// ---------- âm thanh (studio WebAudio tổng hợp, không cần file, hỗ trợ âm lượng & ducking) ----------
 let actx = null;
 let soundOn = store.get('ctp_sound', true);
+let soundVol = store.get('ctp_sound_vol', 0.85);
+let musicVol = store.get('ctp_music_vol', 0.72);
 function audioCtx() {
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); } catch {}
   return actx;
 }
-const SFX_GAIN = 2.2;   // hiệu ứng to hơn nhạc nền
-function beep(freq, dur = 0.06, type = 'square', vol = 0.04) {
-  if (!soundOn) return;
-  vol = Math.min(0.3, vol * SFX_GAIN);
-  try {
-    if (!audioCtx()) return;
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
-    o.connect(g).connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + dur);
-  } catch {}
-}
-const sfx = {
-  step: () => beep(540, 0.04, 'triangle', 0.05),
-  dice: () => beep(160 + Math.random() * 240, 0.03, 'square', 0.025),
-  coin: () => { beep(988, 0.07, 'square', 0.025); setTimeout(() => beep(1319, 0.12, 'square', 0.025), 70); },
-  pay: () => beep(196, 0.14, 'sawtooth', 0.03),
-  card: () => { beep(660, 0.1, 'sine', 0.06); setTimeout(() => beep(880, 0.14, 'sine', 0.06), 90); },
-  build: () => beep(392, 0.1, 'triangle', 0.06),
-  clink: () => beep(1400 + Math.random() * 500, 0.06, 'triangle', 0.035),
-  upgrade: () => [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => beep(f, 0.16, 'triangle', 0.06), i * 90)),
-  turn: () => beep(740, 0.08, 'sine', 0.05),
-  win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.22, 'triangle', 0.07), i * 130)),
-};
+const sfx = createAudio(audioCtx, { initialEnabled: soundOn, initialVolume: soundVol });
+globalThis.__tdSfx = sfx;
+
+// Phản hồi âm thanh tinh tế khi nhấn nút UI chung
+document.addEventListener('click', (e) => {
+  const target = e.target.closest?.('button, .tab, .chip, .icon-btn');
+  if (!target || target.disabled) return;
+  if (target.closest('#actions [data-a="roll"], #btnSound, #btnMusic, #optSound, #optMusic, .td-sw, .td-die')) return;
+  sfx.uiClick();
+}, true);
 
 // ---------- nhân vật + cảm xúc ----------
 const charOf = (p, i) => (Number.isInteger(p?.char) ? p.char : i);
@@ -119,8 +108,10 @@ const isMine = () => {
   return mode === 'local' ? !S.players[S.cur].bot : S.cur === mySeat;
 };
 
-// ---------- bộ vẽ 3D (Three.js). G = null -> dùng bàn cờ DOM cũ ----------
+// ---------- bộ vẽ 3D (Three.js) + VFX Canvas + Cutscene Phá sản ----------
 let G = null;
+const vfx = createVFX({ get3D: () => G });
+let cutscene = null;
 let activeMap = 'vn';
 const curMapMeta = () => mapMeta(activeMap);
 const lvlNames = () => {
@@ -586,16 +577,8 @@ const mid = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.w
 const tileXY = (i) => (G ? G.tileScreen(i) : mid(tileEls[i]));
 const cardXY = (pid) => { const el = document.querySelector(`.pc[data-pid="${pid}"] .tk`); return el ? mid(el) : [innerWidth / 2, innerHeight / 2]; };
 function fxNode(cls, html = '') { const el = document.createElement('div'); el.className = cls; el.innerHTML = html; fxEl.appendChild(el); return el; }
-function coins([x0, y0], [x1, y1], n = 8) {
-  for (let k = 0; k < n; k++) {
-    const el = fxNode('coin');
-    const dx = (Math.random() - 0.5) * 90, dy = -40 - Math.random() * 70;
-    el.animate([
-      { transform: `translate(${x0}px, ${y0}px) scale(.4)`, opacity: 0 },
-      { transform: `translate(${x0 + dx}px, ${y0 + dy}px) scale(1.15)`, opacity: 1, offset: 0.3 },
-      { transform: `translate(${x1}px, ${y1}px) scale(.6)`, opacity: 0.9 },
-    ], { duration: 700, delay: k * 45, easing: 'cubic-bezier(.45,0,.4,1)', fill: 'both' }).onfinish = () => el.remove();
-  }
+function coins(fromXY, toXY, n = 10) {
+  vfx.coinStream(fromXY, toXY, { count: n });
 }
 const boardXY = () => (G ? G.centerScreen() : mid($('#board .center')));
 
@@ -692,16 +675,9 @@ function floatAt([x, y], text) {
     { transform: `translate(${x}px, ${y - 60}px) translate(-50%, -50%) scale(1)`, opacity: 0 },
   ], { duration: 1300, easing: 'ease-out', fill: 'both' }).onfinish = () => el.remove();
 }
-function burst([x, y], color, n = 14) {
-  for (let k = 0; k < n; k++) {
-    const el = fxNode('burst');
-    el.style.setProperty('--sc', color);
-    const a = (k / n) * Math.PI * 2, r = 50 + Math.random() * 40;
-    el.animate([
-      { transform: `translate(${x}px, ${y}px) scale(1)`, opacity: 1 },
-      { transform: `translate(${x + Math.cos(a) * r}px, ${y + Math.sin(a) * r}px) scale(.2)`, opacity: 0 },
-    ], { duration: 650, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'both' }).onfinish = () => el.remove();
-  }
+function burst(xy, color, n = 18) {
+  vfx.burst(xy, { color, color2: '#fff7d6', count: n, speed: 270, gravity: 220, size: 4.5, life: 0.72 });
+  vfx.ring(xy, { color, maxR: 88, dur: 0.48, lineW: 4, count: 1 });
 }
 
 // ---------- hiệu ứng ĐỘC QUYỀN: các ô sáng lần lượt, sóng vàng, dải sáng nối cụm, vương miện rơi ----------
@@ -730,7 +706,7 @@ function monoFx(tiles, pcolor) {
       { transform: `translate(${x}px, ${y}px) translate(-50%, -100%) scaleY(1.1)`, opacity: 0 },
     ], { duration: 1500, easing: 'ease-out', fill: 'both' }).onfinish = () => beam.remove();
     burst([x, y], '#ffd34d', 18); burst([x, y], pcolor, 10);
-    beep(784 + j * 196, 0.18, 'triangle', 0.06);
+    sfx.clink();
   }, j * 260));
   // dải sáng vàng chạy nối các ô
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -783,7 +759,8 @@ async function showCard(e) {
   c.querySelector('.cf-ic').innerHTML = ico(icon, 'ic');
   c.querySelector('.cf-text').textContent = e.text;
   st.classList.remove('hidden');
-  sfx.card();
+  sfx.card(tone);
+  setTimeout(() => vfx.cardAura([innerWidth * 0.5, innerHeight * 0.5], tone), Math.round(ANIM.card * 0.24));
   const a = c.animate([
     // không animate opacity: opacity làm trình duyệt ép phẳng khối 3D -> lộ mặt sau
     { transform: 'translateY(-40vh) scale(.05) rotateY(0deg) rotateZ(-14deg)' },
@@ -813,7 +790,19 @@ function setDie(k, n) {
 }
 function showDice(d) { if (G) return G.showDice(d); d.forEach((n, k) => { if (dieSpin[k].n !== n || !dieEls[k].firstElementChild.style.transform) setDie(k, n); }); }
 async function rollDice(d) {
-  if (G) { const p = G.rollDice(d, ANIM.dice); for (let k = 0; k < 6; k++) setTimeout(sfx.dice, k * ANIM.dice / 8); return p; }
+  const isDouble = d[0] === d[1];
+  if (G) {
+    const p = G.rollDice(d, ANIM.dice);
+    for (let k = 0; k < 5; k++) setTimeout(() => sfx.dice(k), k * ANIM.dice / 7.5);
+    setTimeout(() => sfx.diceLand(), Math.round(ANIM.dice * 0.54));
+    await p;
+    if (isDouble) {
+      sfx.diceDouble();
+      vfx.doubleBurst(boardXY(), '#ffd86b');
+      G.doubleRollFx?.('#ffd86b');
+    }
+    return;
+  }
   d.forEach((n, k) => {
     const st = dieSpin[k];
     st.x += 360 * (2 + Math.floor(Math.random() * 2)) * (Math.random() < 0.5 ? 1 : -1);
@@ -821,25 +810,36 @@ async function rollDice(d) {
     dieEls[k].classList.remove('hop'); void dieEls[k].offsetWidth; dieEls[k].classList.add('hop');
     setDie(k, n);
   });
-  for (let k = 0; k < 6; k++) { sfx.dice(); await sleep(ANIM.dice / 7); }
+  for (let k = 0; k < 6; k++) { sfx.dice(k); await sleep(ANIM.dice / 7); }
+  sfx.diceLand();
   await sleep(ANIM.dice / 7);
+  if (isDouble) { sfx.diceDouble(); vfx.doubleBurst(boardXY(), '#ffd86b'); }
 }
 
 // ---------- người chơi ----------
-function renderPlayers() {
+function renderPlayers(s = S) {
   const M = curMapMeta();
-  $('#players').innerHTML = S.players.map((p, i) => {
-    const props = ownedBy(S, i).length;
+  $('#players').innerHTML = s.players.map((p, i) => {
+    const props = ownedBy(s, i).length;
     const tag = p.bot ? 'máy' : (mode === 'online' && i === mySeat ? 'bạn' : '');
     const st = [props ? `${activeMap === 'cosmos' ? '🪐' : '🏠'} ${props} ${M.landNoun}` : `Chưa có ${M.landNoun}`, p.island ? `${M.islandIcon} kẹt ${p.island}` : '', p.travel ? M.airportIcon : '', p.freeCards ? `🛟×${p.freeCards}` : '', p.out ? '💥 phá sản' : ''].filter(Boolean).join(' · ');
-    return `<div class="pc${i === S.cur && S.phase !== 'over' ? ' cur' : ''}${p.out ? ' out' : ''}" style="--c:${p.color}" data-pid="${i}">
-      <div class="tk">${avatar(i)}</div>
+    const moneyVal = s === S ? view.money[i] : p.money;
+    const debtWarn = !p.out && moneyVal < 0;
+    return `<div class="pc${i === s.cur && s.phase !== 'over' ? ' cur' : ''}${p.out ? ' out' : ''}${debtWarn ? ' debt-warn' : ''}" style="--c:${p.color}" data-pid="${i}">
+      <div class="tk">${avatar(i, s)}</div>
       <div class="nm">${esc(p.name)}${tag ? `<small>${tag}</small>` : ''}</div>
-      <div class="mn${view.money[i] < 0 ? ' neg' : ''}">${fmtFull(view.money[i])}</div>
+      <div class="mn${moneyVal < 0 ? ' neg' : ''}">${fmtFull(moneyVal)}</div>
       <div class="st">${st}</div>
-      <div class="nw">Tổng ${fmt(netWorth(S, i))}</div>
+      <div class="nw">Tổng ${fmt(netWorth(s, i))}</div>
     </div>`;
   }).join('');
+}
+function pulsePlayerCard(pid) {
+  const card = document.querySelector(`.pc[data-pid="${pid}"]`);
+  if (!card) return;
+  card.classList.remove('hit-pulse');
+  void card.offsetWidth;
+  card.classList.add('hit-pulse');
 }
 function updMoney(pid) {
   const el = document.querySelector(`.pc[data-pid="${pid}"] .mn`);
@@ -886,6 +886,7 @@ function offerHead(i) {
   return `<div class="o-head"><span class="gbar" style="background:${g ? g.color : '#18a0b5'}"></span>${ico(t.icon, 'oi')} ${esc(t.name)}<small class="muted" style="font-weight:600;font-size:.7em">${g ? esc(g.name) : M.resortLabel}</small></div>`;
 }
 
+let lastDebtSeq = -1;
 function renderActions() {
   const box = $('#actions');
   const p = S.players[S.cur];
@@ -959,6 +960,11 @@ function renderActions() {
       setPicks(ownedBy(S, S.cur));
       break;
     case 'debt': {
+      if (S.seq !== lastDebtSeq) {
+        lastDebtSeq = S.seq;
+        sfx.debtWarn();
+        vfx.vignettePulse('rgba(225, 29, 72, 0.85)', 0.44, 0.8);
+      }
       const mine = ownedBy(S, S.cur);
       [...sellSel].forEach((k) => { if (!mine.includes(k)) sellSel.delete(k); });
       const need = -p.money, got = [...sellSel].reduce((a, k) => a + sellValue(k), 0);
@@ -994,7 +1000,17 @@ function onActionClick(e) {
   const a = { type: b.dataset.a };
   if (a.type === 'sellMany') { a.tiles = [...sellSel]; sellSel.clear(); }
   if (b.dataset.lvl != null) a.lvl = +b.dataset.lvl;
-  if (a.type === 'bankrupt' && !confirm('Bạn chắc chắn muốn tuyên bố phá sản?')) return;
+  if (a.type === 'bankrupt') {
+    openConfirm({
+      icon: '💀',
+      title: 'Tuyên bố phá sản?',
+      desc: 'Toàn bộ tài sản của bạn sẽ bị thu hồi và bạn sẽ bị loại khỏi ván đấu ngay lập tức.',
+      okText: 'Xác nhận phá sản',
+      danger: true,
+      onOk: () => act(a),
+    });
+    return;
+  }
   act(a);
 }
 $('#actions').addEventListener('click', onActionClick);
@@ -1110,35 +1126,57 @@ function playerTip(pid) {
     : `<div class="tp-desc">Chưa có ${M.landNoun}</div>`;
   return h;
 }
+let tipW = 0, tipH = 0;
 function placeTip(x, y) {
-  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  const w = tipW || (tipW = tipEl.offsetWidth), h = tipH || (tipH = tipEl.offsetHeight);
   let left = x + 18, top = y + 18;
   if (left + w > innerWidth - 8) left = x - w - 18;
   if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8);
-  tipEl.style.transform = `translate(${Math.max(8, left)}px, ${top}px)`;
+  tipEl.style.transform = `translate3d(${Math.max(8, left)}px, ${top}px, 0)`;
 }
 let tipKey = '';
+const stageRef = $('.stage');
+const gameScreenRef = $('#game');
+let tipRaf = 0, lastPtrEvt = null, lastPickAt = 0;
 function tipTarget(el, x, y) {
-  if (!S || !el || $('#game').classList.contains('hidden')) return null;
+  if (!S || !el || gameScreenRef.classList.contains('hidden')) return null;
+  if (document.body.classList.contains('cs-active') || !$('#modal').classList.contains('hidden')) return null;
   const pc = el.closest('.pc');
   if (pc) return ['p', +pc.dataset.pid];
   const tile = el.closest('.tile');
   if (tile) return ['t', +tile.dataset.i];
-  if (G && el.closest('.stage') && !el.closest('.hud > *')) { const i = G.pickTile(x, y); if (i >= 0) return ['t', i]; }
+  if (G && el.closest('.stage') && !el.closest('.hud > *')) {
+    const now = performance.now();
+    if (now - lastPickAt < 28) return null;
+    lastPickAt = now;
+    const i = G.pickTile(x, y);
+    if (i >= 0) return ['t', i];
+  }
   return null;
 }
-document.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse') return;
+function flushPointerTip() {
+  tipRaf = 0;
+  const e = lastPtrEvt;
+  lastPtrEvt = null;
+  if (!e) return;
+  if (e.buttons) { if (tipKey) { tipKey = ''; tipEl.classList.add('hidden'); } return; }
   const tg = tipTarget(e.target, e.clientX, e.clientY);
-  if (G) $('.stage').style.cursor = tg && tg[0] === 't' ? 'pointer' : '';
+  if (G && stageRef) stageRef.style.cursor = tg && tg[0] === 't' ? 'pointer' : '';
   if (!tg) { if (tipKey) { tipKey = ''; tipEl.classList.add('hidden'); } return; }
   const key = tg.join(':') + ':' + (S.seq || 0) + ':' + busy;
   if (key !== tipKey) {
     tipKey = key;
     tipEl.innerHTML = tg[0] === 'p' ? playerTip(tg[1]) : tileTip(tg[1]);
     tipEl.classList.remove('hidden');
+    tipW = tipEl.offsetWidth;
+    tipH = tipEl.offsetHeight;
   }
   placeTip(e.clientX, e.clientY);
+}
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  lastPtrEvt = e;
+  if (!tipRaf) tipRaf = requestAnimationFrame(flushPointerTip);
 }, { passive: true });
 document.addEventListener('pointerdown', () => { tipKey = ''; tipEl.classList.add('hidden'); });
 // điện thoại: chạm vào ảnh người chơi để xem thông tin
@@ -1195,12 +1233,28 @@ function openCharPicker(cur, taken, color, onPick) {
   draw();
 }
 
-// ---------- modal ----------
-function openModal(html) {
+// ---------- modal + hộp thoại xác nhận thống nhất ----------
+function openModal(html, { silent = false } = {}) {
   $('#modalBox').innerHTML = html;
   $('#modal').classList.remove('hidden');
+  if (!silent) sfx.uiOpen();
 }
-function closeModal() { $('#modal').classList.add('hidden'); }
+function closeModal({ silent = false } = {}) {
+  if (!$('#modal').classList.contains('hidden') && !silent) sfx.uiClose();
+  $('#modal').classList.add('hidden');
+}
+function openConfirm({ icon = '⚠️', title, desc, okText = 'Xác nhận', cancelText = 'Huỷ', danger = false, onOk }) {
+  openModal(`<div class="cfm-modal">
+    <div class="cfm-icon${danger ? '' : ' info'}">${icon}</div>
+    <h3 class="cfm-title">${esc(title)}</h3>
+    <p class="cfm-desc">${esc(desc)}</p>
+    <div class="cfm-actions">
+      <button type="button" class="btn" data-close>${esc(cancelText)}</button>
+      <button type="button" class="btn ${danger ? 'danger' : 'primary'}" id="cfmOk">${esc(okText)}</button>
+    </div>
+  </div>`);
+  $('#cfmOk')?.addEventListener('click', () => { closeModal({ silent: true }); onOk?.(); });
+}
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) {
@@ -1267,53 +1321,94 @@ async function play(events, fin) {
       case 'dice': if (fast) showDice(e.d); else await rollDice(e.d); break;
       case 'move':
         if (!fast) { showTarget(e.path[e.path.length - 1], e.path.length); sfx.turn(); await sleep(ANIM.target); }
-        for (const p of e.path) {
+        for (let idx = 0; idx < e.path.length; idx++) {
+          const p = e.path[idx];
           view.pos[e.pid] = p;
           if (G) layoutTokens({ pid: e.pid, dur: fast ? 0 : ANIM.step * 0.95, arc: 0.32 }); else { hop(e.pid); layoutTokens(); }
-          if (!fast) { stepFlash(p); sfx.step(); await sleep(ANIM.step); }
+          if (!fast) {
+            stepFlash(p);
+            sfx.step(idx);
+            if (p === 0) {
+              sfx.salary();
+              vfx.burst(tileXY(0), { color: '#ffd86b', color2: '#ffffff', count: 16, speed: 240, life: 0.7 });
+              vfx.coinStream(tileXY(0), cardXY(e.pid), { count: 8 });
+            }
+            await sleep(ANIM.step);
+          }
         }
         hideTarget();
         if (!fast) await sleep(80);
         break;
       case 'fly': {
         const el = tokenEls[e.pid];
+        const fromTile = view.pos[e.pid] ?? 0;
+        const pCol = fin.players[e.pid]?.color || '#76f2ff';
         if (!fast) { showTarget(e.to, '✈'); await sleep(ANIM.target); }
+        if (!fast) {
+          sfx.flyTakeoff();
+          G?.warpPortal?.(fromTile, pCol);
+          vfx.ring(tileXY(fromTile), { color: '#76f2ff', maxR: 115, dur: 0.56, lineW: 4, count: 2, dashed: true });
+        }
         el?.classList.add('fly');
         view.pos[e.pid] = e.to; layoutTokens(G ? { pid: e.pid, dur: fast ? 0 : ANIM.fly, arc: 2.2 } : undefined);
-        if (!fast) await sleep(ANIM.fly);
+        if (!fast) {
+          await sleep(ANIM.fly);
+          sfx.flyLand();
+          vfx.ring(tileXY(e.to), { color: pCol, maxR: 120, dur: 0.52, lineW: 4, count: 1 });
+          if (e.to === 8) {
+            sfx.island();
+            vfx.vignettePulse('rgba(56, 189, 248, 0.55)', 0.42, 0.72);
+          }
+        }
         el?.classList.remove('fly');
         hideTarget();
         break;
       }
-      case 'rent':
+      case 'rent': {
         if (fast) break;
-        sfx.pay();
-        await showPile(e.amount, { minus: true, dur: ANIM.rent, onMid: () => coins(boardXY(), cardXY(e.to), 10) });
+        const heavy = e.amount >= 300;
+        sfx.pay(heavy);
+        if (heavy) {
+          vfx.screenShake(10, 340);
+          vfx.vignettePulse('rgba(225, 29, 72, 0.85)', 0.46, 0.72);
+          pulsePlayerCard(e.from);
+        }
+        await showPile(e.amount, { minus: true, dur: ANIM.rent, onMid: () => coins(boardXY(), cardXY(e.to), Math.min(16, Math.max(8, Math.round(e.amount / 35)))) });
         break;
+      }
       case 'tax':
         if (fast) break;
-        sfx.pay();
+        sfx.pay(e.amount >= 200);
+        vfx.vignettePulse('rgba(245, 158, 11, 0.65)', 0.36, 0.62);
+        pulsePlayerCard(e.pid);
         await showPile(e.amount, { minus: true, dur: ANIM.tax });
         break;
       case 'buy': case 'upgrade':
         if (fast) break;
+        if (e.t === 'buy') sfx.buy();
+        else sfx.upgrade(e.lvl || 2);
         await showPile(e.cost, { dur: ANIM[e.t] });
         break;
       case 'buyout':
         if (fast) break;
-        await showPile(e.cost, { dur: ANIM.buyout, onMid: () => coins(boardXY(), cardXY(e.from), 10) });
+        sfx.buyout();
+        vfx.screenShake(9, 300);
+        vfx.ring(tileXY(e.tile), { color: '#ffd86b', maxR: 135, dur: 0.62, lineW: 5, count: 2 });
+        G?.tileShockwave?.(e.tile, fin.players[e.pid]?.color || '#ffd86b', 2);
+        await showPile(e.cost, { dur: ANIM.buyout, onMid: () => coins(boardXY(), cardXY(e.from), 12) });
         break;
       case 'fest': {
         const M = curMapMeta();
         BOARD.forEach((_, k) => renderTile(k, fin));   // ô lễ hội cũ (nếu có) cũng được gỡ bảng ngay
         if (fast) break;
-        sfx.upgrade(); burst(tileXY(e.tile), '#ff5fa2', 20); G?.fireworks?.(e.tile);
+        sfx.festival(); burst(tileXY(e.tile), '#ff5fa2', 24); G?.fireworks?.(e.tile);
+        vfx.screenFlash('#ff6aa8', 0.14, 0.28);
         await banner(`${M.festivalIcon} ${M.festivalName.toUpperCase()} ×${e.mult}`, BOARD[e.tile].name, '#e0267a', ANIM.fest);
         break;
       }
       case 'fee':
         if (fast) break;
-        sfx.pay();
+        sfx.pay(false);
         await showPile(e.amount, { minus: true, dur: ANIM.fee });
         break;
       case 'demolish': case 'burn': {
@@ -1323,7 +1418,18 @@ async function play(events, fin) {
         el?.classList.add(burn ? 'on-fire' : 'boom');
         if (G) { if (burn) G.fxBurn(e.tile, true); else G.fxShake(e.tile, 500); }
         if (el && burn) el.querySelector('.stand')?.insertAdjacentHTML('afterbegin', `<div class="flames">${ico('🔥', 'fi')}${ico('🔥', 'fi')}${ico('🔥', 'fi')}</div>`);
-        burst(xy, burn ? '#ff7a1a' : '#8a7a70', 22); sfx.pay();
+        burst(xy, burn ? '#ff7a1a' : '#ff4d4d', 28);
+        vfx.ring(xy, { color: burn ? '#ff8a24' : '#ff385c', maxR: 165, dur: 0.68, lineW: 6, count: 2 });
+        if (burn) {
+          sfx.burn();
+          vfx.screenShake(9, 340);
+          vfx.vignettePulse('rgba(249, 115, 22, 0.72)', 0.42, 0.65);
+        } else {
+          sfx.demolish();
+          vfx.screenShake(16, 480);
+          vfx.vignettePulse('rgba(239, 68, 68, 0.80)', 0.50, 0.72);
+        }
+        pulsePlayerCard(e.from);
         // phá nhà: rung 0,5s rồi sụp xuống, gạch đá văng, bụi tung
         if (!burn) setTimeout(() => { el?.classList.remove('boom'); collapse(e.tile, fin.players[e.from].color, 600); }, 500);
         const lv = burn ? (e.lvl ? `còn ${M.houseLabel} cấp ${e.lvl}` : `còn ${M.landTitle.toLowerCase()}`) : `${fin.players[e.from].name} mất ${M.houseLabel}`;
@@ -1336,14 +1442,15 @@ async function play(events, fin) {
         BOARD.forEach((_, k) => renderTile(k, fin));
         renderFlags(fin, !fast);
         if (fast) break;
-        sfx.card();
-        e.tiles.forEach((k) => { burst(tileXY(k), '#ffd60a', 14); G?.fireworks?.(k); });
+        sfx.festival();
+        e.tiles.forEach((k) => { burst(tileXY(k), '#ffd60a', 18); G?.fireworks?.(k); });
         await banner('🎊 FESTIVAL', `${e.tiles.map((k) => BOARD[k].name).join(' · ')} — thuê +50%`, '#1f9d55', ANIM.rfest);
         break;
       case 'sell': {
         if (fast) break;
         const o = S.own[e.tile] || {};
         const col = o.o >= 0 ? S.players[o.o]?.color : '#999';
+        sfx.sell();
         const p1 = collapse(e.tile, col || '#999', 600);
         coins(tileXY(e.tile), cardXY(e.pid), 8);
         floatAt(tileXY(e.tile), `+${fmtFull(e.value)}`);
@@ -1360,22 +1467,25 @@ async function play(events, fin) {
           card: () => `Nhận 1 ${M.cardEscape}`,
           fly: () => `Lượt ${M.flyVerb} miễn phí lượt sau`,
         }[e.kind]();
-        sfx.upgrade();
+        sfx.upgrade(3);
+        vfx.screenFlash('#ffd86b', 0.16, 0.28);
         if (e.kind === 'cash') setTimeout(() => coins(boardXY(), cardXY(e.pid), 12), 400);
-        if (e.kind === 'upgrade') burst(tileXY(e.tile), '#ffc531', 18);
+        if (e.kind === 'upgrade') { burst(tileXY(e.tile), '#ffc531', 22); G?.tileShockwave?.(e.tile, '#ffc531', 2); }
         await banner(`🎁 THƯỞNG ${M.startName.toUpperCase()}`, what, '#f08c00', ANIM.bonus);
         break;
       }
       case 'mono':
         e.tiles.forEach((k) => renderTile(k, fin));
         if (fast) break;
-        sfx.win();
+        sfx.monopoly();
+        vfx.screenFlash('#ffd86b', 0.22, 0.36);
+        vfx.screenShake(8, 300);
         monoFx(e.tiles, fin.players[e.pid].color); G?.celebrate?.(e.tiles);
         await banner('👑 ĐỘC QUYỀN', `${GROUPS[e.group].name} · tiền thuê cả vùng +50%`, GROUPS[e.group].color, ANIM.mono);
         break;
       case 'money':
         view.money[e.pid] += e.delta; updMoney(e.pid);
-        if (!fast) { floatMoney(e.pid, e.delta); (e.delta > 0 ? sfx.coin : sfx.pay)(); }
+        if (!fast) { floatMoney(e.pid, e.delta); (e.delta > 0 ? sfx.coin : () => sfx.pay(false))(); }
         break;
       case 'card':
         if (fast) break;
@@ -1388,8 +1498,15 @@ async function play(events, fin) {
         if (G) G.flashTile(e.tile); else { tileEls[e.tile].classList.remove('flash'); void tileEls[e.tile].offsetWidth; tileEls[e.tile].classList.add('flash'); }
         if (e.up) {
           const o = fin.own[e.tile];
-          (before && +before.split('|')[1] < o.lvl ? sfx.upgrade : sfx.build)();
-          burst(tileXY(e.tile), fin.players[o.o].color);
+          const isUp = before && +before.split('|')[1] < o.lvl;
+          if (isUp) sfx.upgrade(o.lvl);
+          else sfx.build();
+          burst(tileXY(e.tile), fin.players[o.o].color, o.lvl >= 4 ? 30 : 18);
+          G?.tileShockwave?.(e.tile, fin.players[o.o].color, o.lvl >= 4 ? 3 : 1);
+          if (o.lvl >= 4) {
+            vfx.screenFlash('#ffe07a', 0.22, 0.34);
+            vfx.screenShake(8, 280);
+          }
           await sleep(ANIM.build);
         }
         break;
@@ -1401,7 +1518,20 @@ async function play(events, fin) {
         G?.setCurrent(e.pid);
         if (!fast) { if (isMineSeat(e.pid, fin)) sfx.turn(); await sleep(ANIM.turn); }
         break;
-      case 'bankrupt': layoutTokensFrom(fin); break;
+      case 'bankrupt':
+        if (fast) {
+          layoutTokensFrom(fin);
+        } else if (cutscene) {
+          await cutscene.playBankruptCutscene(e, fin, {
+            onTokenVanish: () => {
+              layoutTokensFrom(fin);
+              renderPlayers(fin);
+            },
+          });
+        } else {
+          layoutTokensFrom(fin);
+        }
+        break;
     }
   }
 }
@@ -1413,19 +1543,35 @@ function showWin() {
   winShown = true;
   const w = S.players[S.winner];
   if (!w) return;
+  music.duck(0.22, 3200);
   sfx.win();
+  vfx.victoryConfetti();
   confetti();
   const ranking = S.players.map((p, i) => i).sort((a, b) => netWorth(S, b) - netWorth(S, a));
-  let h = `<div class="win-big">${ico('🏆', 'wi')}</div><h3 style="justify-content:center"><span class="av" style="--c:${w.color}">${avatar(S.winner)}</span> ${esc(w.name)} chiến thắng!</h3><p class="center muted">${winLabelOf(S.map, S.winReason)}</p><table class="rtable">`;
-  ranking.forEach((i, k) => { const p = S.players[i]; h += `<tr><td>${k + 1}. <span class="av sm" style="--c:${p.color}">${avatar(i)}</span> ${esc(p.name)}${p.out ? ' 💥' : ''}</td><td>${fmtFull(netWorth(S, i))}</td></tr>`; });
-  h += '</table><div class="menu-list">';
-  if (mode === 'local') h += '<button class="btn primary wide" id="wAgain">🔁 Ván mới</button>';
+  let h = `<div class="win-modal">
+    <div class="win-hero">
+      <div class="win-big">${ico('🏆', 'wi')}</div>
+      <div class="av" style="--c:${w.color}">${avatar(S.winner)}</div>
+      <h3>${esc(w.name)} chiến thắng!</h3>
+      <p class="win-reason">${esc(winLabelOf(S.map, S.winReason))}</p>
+    </div>
+    <div class="win-ranks">`;
+  ranking.forEach((i, k) => {
+    const p = S.players[i];
+    h += `<div class="win-rank-row${k === 0 ? ' first' : ''}${p.out ? ' out' : ''}">
+      <span class="win-rank-num">${k + 1}</span>
+      <span class="win-rank-name"><span class="av sm" style="--c:${p.color}">${avatar(i)}</span> ${esc(p.name)}${p.out ? ' <small>💀 Phá sản</small>' : ''}</span>
+      <span class="win-rank-val">${fmtFull(netWorth(S, i))}</span>
+    </div>`;
+  });
+  h += '</div><div class="menu-list">';
+  if (mode === 'local') h += '<button class="btn primary wide" id="wAgain">🔁 Chơi ván mới</button>';
   else if (lobbyInfo?.host) h += '<button class="btn primary wide" id="wRematch">🔁 Chơi lại phòng này</button>';
-  h += '<button class="btn wide" data-close>Xem lại bàn cờ</button><button class="btn ghost wide" id="wHome" style="background:var(--paper2)">🏠 Trang chủ</button></div>';
-  openModal(h);
-  $('#wAgain')?.addEventListener('click', () => { closeModal(); startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map); });
-  $('#wRematch')?.addEventListener('click', () => { closeModal(); net.send({ t: 'rematch' }); });
-  $('#wHome').addEventListener('click', () => { closeModal(); goHome(); });
+  h += '<button class="btn wide" data-close>Xem lại bàn cờ</button><button class="btn ghost wide" id="wHome">🏠 Về trang chủ</button></div></div>';
+  openModal(h, { silent: true });
+  $('#wAgain')?.addEventListener('click', () => { closeModal({ silent: true }); startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map); });
+  $('#wRematch')?.addEventListener('click', () => { closeModal({ silent: true }); net.send({ t: 'rematch' }); });
+  $('#wHome').addEventListener('click', () => { closeModal({ silent: true }); goHome(); });
 }
 function confetti() {
   const colors = ['#e5383b', '#f2b705', '#2f6fde', '#2a9d5c', '#8e44ad', '#ff7aa2'];
@@ -1444,6 +1590,8 @@ function confetti() {
 // ---------- khởi động ván ----------
 let festIntro = false;
 function enterGame(state) {
+  cutscene?.cancel?.();
+  lastDebtSeq = -1;
   S = state;
   applyActiveMap(state.map || 'vn', { autoTheme: true });
   stateAt = Date.now();
@@ -1698,8 +1846,12 @@ $('#onMap')?.addEventListener('change', () => net.send({ t: 'settings', map: $('
 $('#onTime').onchange = () => net.send({ t: 'settings', timeLimit: +$('#onTime').value });
 $('#btnStartOnline').onclick = () => net.send({ t: 'start' });
 $('#btnLeaveLobby').onclick = () => {
-  if (net?.isHost && !confirm('Rời phòng sẽ đóng phòng của mọi người. Tiếp tục?')) return;
-  net?.send({ t: 'leave' }); dropNet(); lobbyInfo = null; applyActiveMap($('#localMap')?.value || 'vn', { autoTheme: true }); showScreen('home');
+  const doLeave = () => { net?.send({ t: 'leave' }); dropNet(); lobbyInfo = null; applyActiveMap($('#localMap')?.value || 'vn', { autoTheme: true }); showScreen('home'); };
+  if (net?.isHost) {
+    openConfirm({ icon: '🚪', title: 'Đóng phòng chờ?', desc: 'Rời phòng sẽ đóng phòng của tất cả mọi người đang chờ.', okText: 'Đóng phòng', danger: true, onOk: doLeave });
+    return;
+  }
+  doLeave();
 };
 $('#btnCopyLink').onclick = async () => {
   try { await navigator.clipboard.writeText(inviteLink()); toast('Đã sao chép link mời'); } catch { prompt('Sao chép link này:', inviteLink()); }
@@ -1802,6 +1954,7 @@ async function toggleOptFullscreen() {
 document.addEventListener('fullscreenchange', () => { paintOptFs(!!document.fullscreenElement); });
 
 function goHome() {
+  cutscene?.cancel?.();
   ctl?.stop?.();
   if (mode === 'online' && net) { net.send({ t: 'leave' }); dropNet(); }
   S = null; mode = null; lobbyInfo = null;
@@ -1881,8 +2034,47 @@ function openMenu() {
             <span class="opt-ctrl-txt"><b>Luật chơi</b><small class="opt-ctrl-sub">Xem hướng dẫn</small></span>
             <span class="opt-ctrl-arrow" aria-hidden="true">${OPT_ICONS.chevron}</span>
           </button>
+          ${S ? `<button type="button" class="opt-ctrl opt-ctrl-act opt-ctrl-vfx" id="optPreviewCs" style="grid-column:1/-1">
+            <span class="opt-ctrl-ic">🎬</span>
+            <span class="opt-ctrl-txt"><b>Xem thử Cutscene Phá sản</b><small class="opt-ctrl-sub">Hiệu ứng VFX 4 màn &amp; âm thanh kết liễu</small></span>
+            <span class="opt-ctrl-arrow" aria-hidden="true">${OPT_ICONS.chevron}</span>
+          </button>` : ''}
         </div>
       </section>
+
+      <section class="opt-sec">
+        <div class="opt-sec-head">
+          <span class="opt-sec-label">Âm lượng</span>
+        </div>
+        <div class="opt-vol-grid">
+          <label class="opt-vol-card">
+            <span class="opt-vol-top"><span>🎵 Nhạc nền</span><b id="optMusicPct">${Math.round(musicVol * 100)}%</b></span>
+            <input type="range" class="opt-range" id="optMusicVol" min="0" max="100" value="${Math.round(musicVol * 100)}" style="--val:${Math.round(musicVol * 100)}%">
+          </label>
+          <label class="opt-vol-card">
+            <span class="opt-vol-top"><span>🔊 Hiệu ứng SFX</span><b id="optSoundPct">${Math.round(soundVol * 100)}%</b></span>
+            <input type="range" class="opt-range" id="optSoundVol" min="0" max="100" value="${Math.round(soundVol * 100)}" style="--val:${Math.round(soundVol * 100)}%">
+          </label>
+        </div>
+      </section>
+
+      ${G?.getGraphicsMode ? (() => {
+        const curGfx = G.getGraphicsMode();
+        const st = G.getPerfStats?.();
+        const opts = [
+          ['auto', 'Tự động'],
+          ['high', 'Cao'],
+          ['balanced', 'Cân bằng'],
+          ['smooth', 'Mượt 60 FPS'],
+        ];
+        return `<section class="opt-sec">
+          <div class="opt-sec-head">
+            <span class="opt-sec-label">Đồ họa &amp; Hiệu năng 3D</span>
+            <span class="opt-sec-val" id="optFpsBadge">${st?.fps ? `${st.fps} FPS` : '60 FPS'}</span>
+          </div>
+          <div class="opt-gfx-row">${opts.map(([k, lbl]) => `<button type="button" class="opt-gfx-btn${curGfx === k ? ' on' : ''}" data-opt-gfx="${k}">${lbl}</button>`).join('')}</div>
+        </section>`;
+      })() : ''}
 
       <footer class="opt-footer">
         <button type="button" class="opt-btn opt-btn-resume" id="mResume" data-close>${OPT_ICONS.play}<span>Tiếp tục ván đấu</span></button>
@@ -1920,17 +2112,66 @@ function openMenu() {
   });
   $('#optMusic')?.addEventListener('click', () => { toggleMusic(); });
   $('#optSound')?.addEventListener('click', () => { toggleSound(); if (soundOn) sfx.turn(); });
+  $('#optMusicVol')?.addEventListener('input', (e) => {
+    const p = Math.max(0, Math.min(100, +e.target.value || 0));
+    e.target.style.setProperty('--val', `${p}%`);
+    const pct = $('#optMusicPct'); if (pct) pct.textContent = `${p}%`;
+    musicVol = p / 100;
+    store.set('ctp_music_vol', musicVol);
+    music.setVolume(musicVol);
+    if (p > 0 && !musicOn) toggleMusic();
+  });
+  $('#optSoundVol')?.addEventListener('input', (e) => {
+    const p = Math.max(0, Math.min(100, +e.target.value || 0));
+    e.target.style.setProperty('--val', `${p}%`);
+    const pct = $('#optSoundPct'); if (pct) pct.textContent = `${p}%`;
+    soundVol = p / 100;
+    store.set('ctp_sound_vol', soundVol);
+    sfx.setVolume(soundVol);
+    if (p > 0 && !soundOn) toggleSound();
+  });
+  $('#optSoundVol')?.addEventListener('change', () => { if (soundOn && soundVol > 0) sfx.uiSelect(); });
+  box.querySelectorAll('[data-opt-gfx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.optGfx;
+      G?.setGraphicsMode?.(m);
+      box.querySelectorAll('[data-opt-gfx]').forEach((b) => b.classList.toggle('on', b.dataset.optGfx === m));
+      sfx.uiSelect();
+    });
+  });
   $('#optFs')?.addEventListener('click', () => { toggleOptFullscreen(); });
   $('#optRules')?.addEventListener('click', () => { openRulesModal(true); });
+  $('#optPreviewCs')?.addEventListener('click', () => {
+    closeModal({ silent: true });
+    if (!S?.players?.length) return;
+    const killer = Number.isInteger(S.cur) && S.players[S.cur] ? S.cur : 0;
+    const victim = S.players.findIndex((_, i) => i !== killer && !S.players[i].out);
+    const vIdx = victim >= 0 ? victim : (killer === 0 ? 1 : 0);
+    setTimeout(() => window.__previewBankruptCutscene?.(vIdx, killer), 120);
+  });
   $('#mInvite')?.addEventListener('click', () => { $('#btnCopyLink')?.click(); });
   $('#mNew')?.addEventListener('click', () => {
-    if (S && confirm('Bỏ ván hiện tại và chơi ván mới?')) {
-      closeModal();
-      startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map);
-    }
+    if (!S) return;
+    openConfirm({
+      icon: '🔁',
+      title: 'Bắt đầu ván mới?',
+      desc: 'Tiến trình ván hiện tại sẽ bị xóa để khởi tạo ván chơi mới với cùng danh sách người chơi.',
+      okText: 'Chơi ván mới',
+      onOk: () => {
+        startLocal(S.players.map((p, i) => ({ name: p.name, bot: p.bot, char: charOf(p, i) })), S.timeLimit, S.map);
+      },
+    });
   });
   $('#mHome')?.addEventListener('click', () => {
-    if (mode === 'local' || confirm(net?.isHost ? 'Đóng phòng? Ván sẽ kết thúc với mọi người.' : 'Rời phòng? Máy sẽ chơi thay bạn.')) goHome();
+    if (mode === 'local') return goHome();
+    openConfirm({
+      icon: '🏠',
+      title: net?.isHost ? 'Đóng phòng chơi?' : 'Rời khỏi phòng?',
+      desc: net?.isHost ? 'Ván đấu sẽ kết thúc đối với tất cả mọi người trong phòng.' : 'Bạn sẽ rời khỏi phòng và máy sẽ đánh thay vị trí của bạn.',
+      okText: net?.isHost ? 'Đóng phòng' : 'Rời phòng',
+      danger: true,
+      onOk: goHome,
+    });
   });
   paintOptFs();
 }
@@ -1942,11 +2183,34 @@ const paintSound = () => {
   $('#btnSound').classList.toggle('off', !soundOn);
   syncOptSwitch('#optSound', soundOn, 'Đang bật', 'Đang tắt');
 };
-function toggleSound() { soundOn = !soundOn; store.set('ctp_sound', soundOn); paintSound(); }
+function toggleSound() { soundOn = !soundOn; store.set('ctp_sound', soundOn); sfx.setEnabled(soundOn); paintSound(); }
 
-// ===== Nhạc nền =====
+// ===== Nhạc nền & Cutscene Phá sản =====
 const MUSIC_SVG = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9 4.5v9.9A3.2 3.2 0 1 0 11 17.4V8.6l7-1.4v5.2a3.2 3.2 0 1 0 2 3V3z"/>';
-const music = createMusic(audioCtx);
+const music = createMusic(audioCtx, { initialVolume: musicVol });
+cutscene = createCutsceneManager({
+  audio: sfx,
+  music,
+  vfx,
+  get3D: () => G,
+  getAvatarHtml: (pid, s, emo) => charSVG(charOf(s.players[pid], pid), true, emo),
+  isHumanSeat: isMineSeat,
+});
+window.__previewBankruptCutscene = (pid = 1, by = 0) => {
+  if (!S || !S.players?.[pid]) return null;
+  const mockEv = {
+    t: 'bankrupt',
+    pid,
+    by: by >= 0 && by !== pid && S.players[by] ? by : -1,
+    tile: 31,
+    amount: 1200,
+    cause: by >= 0 ? 'rent' : 'tax',
+    lostTiles: ownedBy(S, pid),
+    round: S.round || 3,
+    aliveLeft: Math.max(1, S.players.filter((p) => !p.out).length - 1),
+  };
+  return cutscene.playBankruptCutscene(mockEv, S);
+};
 let musicOn = store.get('ctp_music', true);
 function paintMusic() {
   $('#btnMusic').innerHTML = `${MUSIC_SVG}${musicOn ? '' : '<path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 4l16 16"/>'}</svg>`;
@@ -2024,5 +2288,22 @@ function init() {
     else if (r?.code) joinRoom(r.code);
   }
   if (location.protocol === 'file:') $('#netHint').textContent = 'Mở qua web (GitHub Pages) để chơi online.';
+  // Chế độ xem trước nhanh cutscene Phá sản qua ?demo=bankrupt (hữu ích cho kiểm thử & trình diễn)
+  if (params.get('demo') === 'bankrupt') {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => {
+      const players = setup.map((p, i) => ({ name: p.name.trim() || `Người ${i + 1}`, bot: p.bot, char: p.char }));
+      startLocal(players, +$('#localTime').value, $('#localMap')?.value || 'vn');
+      festIntro = false;
+      setTimeout(() => {
+        if (!S) return;
+        S.own[1] = { o: 1, lvl: 2 };
+        S.own[3] = { o: 1, lvl: 3 };
+        S.own[31] = { o: 0, lvl: 4 };
+        render();
+        setTimeout(() => window.__previewBankruptCutscene?.(1, 0), 750);
+      }, 750);
+    }, 450);
+  }
 }
 init();

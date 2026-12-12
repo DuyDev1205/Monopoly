@@ -33,7 +33,7 @@ const CHORDS = [
 ];
 const BARS = MELODY.length;
 
-function createSynth(getCtx) {
+function createSynth(getCtx, getScale) {
   let on = false, timer = null, next = 0, step = 0;
   let ctx = null, bus = null, master = null, noise = null;
 
@@ -131,6 +131,15 @@ function createSynth(getCtx) {
 
   return {
     get playing() { return on; },
+    syncGain(fade = 0.25) {
+      if (!on || !master || !ctx) return;
+      try {
+        const target = Math.max(0.0001, VOLUME * getScale());
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), ctx.currentTime);
+        master.gain.exponentialRampToValueAtTime(target, ctx.currentTime + Math.max(0.04, fade));
+      } catch {}
+    },
     start() {
       if (on) return;
       try {
@@ -138,7 +147,7 @@ function createSynth(getCtx) {
         ctx.resume?.()?.catch?.(() => {});
         master.gain.cancelScheduledValues(ctx.currentTime);
         master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), ctx.currentTime);
-        master.gain.exponentialRampToValueAtTime(VOLUME, ctx.currentTime + 1.5);
+        master.gain.exponentialRampToValueAtTime(Math.max(0.0001, VOLUME * getScale()), ctx.currentTime + 1.5);
         next = ctx.currentTime + 0.1; on = true;
         timer = setInterval(schedule, 120);
         schedule();
@@ -169,8 +178,13 @@ const TRACK_VOL = 0.15;      // nhạc nền nhỏ, để nghe rõ tiếng hiệ
 const XFADE = 3;             // giây chuyển bài
 const BASE = new URL('../assets/music/', import.meta.url).href;
 
-export function createMusic(getCtx) {
-  const synth = createSynth(getCtx);
+export function createMusic(getCtx, { initialVolume = 0.7 } = {}) {
+  let userVol = Math.max(0, Math.min(1, Number.isFinite(initialVolume) ? initialVolume : 0.7));
+  let duckFactor = 1;
+  let duckTimer = null;
+  const effScale = () => Math.max(0, userVol * duckFactor);
+  const targetVol = () => TRACK_VOL * 1.4 * effScale();
+  const synth = createSynth(getCtx, effScale);
   let on = false, useSynth = false, fails = 0, timer = null, listener = null;
   let order = [], pos = -1, cur = null;
   const decks = [];            // 2 máy phát luân phiên để chuyển bài mượt
@@ -202,15 +216,17 @@ export function createMusic(getCtx) {
     cur = decks[0] === old ? decks[1] : decks[0];
     if (old) old.target = 0;
     cur.a.src = BASE + t.file + '.mp3';
-    cur.target = TRACK_VOL; setVol(cur, 0);
+    cur.target = targetVol(); setVol(cur, 0);
     cur.a.play().catch(() => {});
     listener?.(t);
   }
   // mỗi 100 ms: kéo âm lượng về đích, gần hết bài thì chuyển sang bài kế
   function tick() {
-    const step = (TRACK_VOL / XFADE) * 0.1;
+    const baseStep = Math.max(0.008, (Math.max(TRACK_VOL, targetVol()) / XFADE) * 0.1);
     for (const d of decks) {
-      const v = d.vol < d.target ? Math.min(d.target, d.vol + step) : Math.max(d.target, d.vol - step * (on ? 1.5 : 5));
+      const want = (d === cur && on) ? targetVol() : 0;
+      d.target = want;
+      const v = d.vol < want ? Math.min(want, d.vol + baseStep * 1.4) : Math.max(want, d.vol - baseStep * (on ? 2.4 : 5));
       if (v !== d.vol) setVol(d, v);
       if ((d !== cur || !on) && d.vol <= 0 && !d.a.paused) d.a.pause();
     }
@@ -226,6 +242,32 @@ export function createMusic(getCtx) {
 
   return {
     get playing() { return on; },
+    get volume() { return userVol; },
+    setVolume(v) {
+      userVol = Math.max(0, Math.min(1, Number(v) || 0));
+      if (cur && on) cur.target = targetVol();
+      if (useSynth) synth.syncGain(0.18);
+    },
+    /** Giảm nhẹ âm lượng nhạc nền trong cutscene / fanfare rồi tự hồi lại */
+    duck(factor = 0.15, ms = 0) {
+      clearTimeout(duckTimer);
+      duckFactor = Math.max(0.05, Math.min(1, factor));
+      if (cur && on) cur.target = targetVol();
+      if (useSynth) synth.syncGain(0.22);
+      if (ms > 0) {
+        duckTimer = setTimeout(() => {
+          duckFactor = 1;
+          if (cur && on) cur.target = targetVol();
+          if (useSynth) synth.syncGain(0.65);
+        }, ms);
+      }
+    },
+    unduck() {
+      clearTimeout(duckTimer);
+      duckFactor = 1;
+      if (cur && on) cur.target = targetVol();
+      if (useSynth) synth.syncGain(0.65);
+    },
     /** gọi lại khi đổi bài: fn({ title, by }) hoặc fn(null) khi dùng nhạc tổng hợp */
     onTrack(fn) { listener = fn; },
     start() {
@@ -235,7 +277,7 @@ export function createMusic(getCtx) {
       try {
         getCtx()?.resume?.()?.catch?.(() => {});
         if (!cur) next();
-        else { cur.target = TRACK_VOL; cur.a.play().catch(() => {}); }
+        else { cur.target = targetVol(); cur.a.play().catch(() => {}); }
         timer ??= setInterval(tick, 100);
       } catch { toSynth(); }
     },

@@ -4,6 +4,10 @@ import {
   THREE, ctx, TILE, TH, tp, faceNear, canvas, texOf, rr, FONT, wlop, flat, toWlop, contactShadow, glowTex, col, mixHex, ease, rnd, seeded, MAXANI,
 } from './core.js';
 import { onFx, setTileTarget } from './board.js';
+import {
+  prewarmVfx3d, getSharedDebrisGeo, getSharedBeamGeo,
+  impactFlash3d, shockwave3d, warpPortal3d, burst3d, bankruptVortex3d, orbitalStrike3d,
+} from './vfx3d.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -555,6 +559,7 @@ export function prewarmPieceTextures() {
   const t1 = filigreeHaloTex();
   const t2 = stepRippleTex();
   const t3 = diceHaloTex();
+  prewarmVfx3d();
   if (ctx.renderer?.initTexture) {
     try {
       ctx.renderer.initTexture(t1);
@@ -1666,7 +1671,8 @@ function planeLeave(plane, dir) {
   const t0 = performance.now(), p0 = plane.position.clone(), sh = plane.userData.shadow;
   ctx.anims.add((t, dt) => {
     const a = (performance.now() - t0) / 900;
-    plane.position.copy(p0).addScaledVector(dir, a * 2.6).add(new THREE.Vector3(0, a * a * 1.6, 0));
+    plane.position.copy(p0).addScaledVector(dir, a * 2.6);
+    plane.position.y += a * a * 1.6;
     plane.rotation.x = -0.35 * Math.min(1, a * 2);
     plane.userData.prop.rotation.z += dt * 40;
     plane.scale.setScalar(plane.userData.size * Math.max(0.01, 1 - Math.max(0, a - 0.6) / 0.4));
@@ -1903,6 +1909,9 @@ export function placeToken(pid, place, opt = {}) {
 }
 export function setCurrent(pid) { curPid = pid; tokens.forEach((tk, i) => { tk.cur = i === pid; }); }
 
+const _flyDir = new THREE.Vector3();
+const _flyOff = new THREE.Vector3();
+
 function updateTokens(t, now, dt) {
   const yaw = camYaw();
   const topPitch = standeeTopPitch();
@@ -1916,16 +1925,18 @@ function updateTokens(t, now, dt) {
     if (tk.from && tk.plane) {
       const k = tk.dur > 0 ? Math.min(1, Math.max(0, (now - tk.t0) / tk.dur)) : 1;
       const pl = tk.plane;
-      const dir = new THREE.Vector3().subVectors(tk.to, tk.from).setY(0); const len = dir.length() || 1; dir.divideScalar(len);
+      _flyDir.subVectors(tk.to, tk.from).setY(0);
+      const len = _flyDir.length() || 1;
+      _flyDir.divideScalar(len);
       const u = THREE.MathUtils.clamp((k - 0.18) / 0.68, 0, 1), e = ease.inOut(u);
       tk.grp.position.lerpVectors(tk.from, tk.to, e);
       const lift = Math.sin(u * Math.PI) * tk.arc + 0.42 * Math.min(1, k / 0.18) * Math.min(1, (1 - k) / 0.14);
-      pl.position.copy(tk.grp.position).add(new THREE.Vector3(0, lift + 0.12, 0));
-      if (k < 0.18) pl.position.addScaledVector(dir, -(1 - k / 0.18) * 1.2).y += (1 - k / 0.18) * 1.0;
-      pl.rotation.set(0, Math.atan2(dir.x, dir.z), 0); pl.rotateX(-Math.cos(u * Math.PI) * 0.35 * (u > 0 && u < 1 ? 1 : 0));
+      pl.position.copy(tk.grp.position).add(_flyOff.set(0, lift + 0.12, 0));
+      if (k < 0.18) pl.position.addScaledVector(_flyDir, -(1 - k / 0.18) * 1.2).y += (1 - k / 0.18) * 1.0;
+      pl.rotation.set(0, Math.atan2(_flyDir.x, _flyDir.z), 0); pl.rotateX(-Math.cos(u * Math.PI) * 0.35 * (u > 0 && u < 1 ? 1 : 0));
       pl.userData.prop.rotation.z += dt * 45;
       const sh = pl.userData.shadow; sh.position.set(pl.position.x, TH + 0.01, pl.position.z); sh.material.opacity = 0.78 / (1 + lift * 1.2);
-      if (m) { m.wrap.position.y = k < 0.18 ? PLINTH_Y : Math.max(PLINTH_Y, lift + 0.02); m.wrap.position.x = k < 0.18 ? 0 : -dir.x * 0.06; m.wrap.position.z = k < 0.18 ? 0 : -dir.z * 0.06; }
+      if (m) { m.wrap.position.y = k < 0.18 ? PLINTH_Y : Math.max(PLINTH_Y, lift + 0.02); m.wrap.position.x = k < 0.18 ? 0 : -_flyDir.x * 0.06; m.wrap.position.z = k < 0.18 ? 0 : -_flyDir.z * 0.06; }
       if (k >= 1) {
         tk.grp.position.copy(tk.to);
         tk.from = null;
@@ -1933,8 +1944,9 @@ function updateTokens(t, now, dt) {
         tk.walkEnd = 0;
         if (m) { m.wrap.position.set(0, PLINTH_Y, 0); m.triggerLand?.(); m.stopWalk?.(); }
         spawnStepRipple(tk.to, tk.color, { scale: 1.32, sparks: 8 });
+        warpPortal3d(tk.to, tk.color, 0.72);
         tk.lastStepFx = now;
-        planeLeave(pl, dir);
+        planeLeave(pl, _flyDir.clone());
         tk.plane = null;
       }
     } else if (tk.from) {
@@ -2380,7 +2392,14 @@ export function setBuilding(i, info) {
   const [po, pl] = prevKey.split('|');
   const sameModel = info && po === String(info.owner) && pl === String(info.lvl);
   if (sameModel) { setFestLabel(cur, info.festMult); cur.userData.key = key; return { prev: prevKey }; }
-  if (cur) ctx.groups.bld.remove(cur);
+  if (cur) {
+    disposeSpriteLabel(cur.userData?.fest);
+    if (cur.userData?.flames) {
+      cur.userData.flames.children.forEach((sp) => sp.material?.dispose?.());
+      cur.remove(cur.userData.flames);
+    }
+    ctx.groups.bld.remove(cur);
+  }
   buildings[i] = null;
   if (!info) return { prev: prevKey };
   const root = new THREE.Group();
@@ -2407,8 +2426,14 @@ export function setBuilding(i, info) {
   if (performance.now() - ctx.readyAt > 1500) setTimeout(() => buildFx(p.clone(), info.type === 'resort' ? 1 : info.lvl), 350);
   return { prev: prevKey, upgraded: up };
 }
+function disposeSpriteLabel(sp) {
+  if (!sp) return;
+  sp.material?.map?.dispose?.();
+  sp.material?.dispose?.();
+}
 function setFestLabel(root, mult) {
-  const old = root.userData.fest; if (old) { root.remove(old); root.userData.fest = null; }
+  const old = root.userData.fest;
+  if (old) { root.remove(old); disposeSpriteLabel(old); root.userData.fest = null; }
   if (!mult || !root.userData.model) return;
   const lb = labelSprite(`LỄ HỘI ×${mult}`, { bg: '#9e1c4a', fg: '#fff4d4', border: '#ffd57a', h: 0.19 });
   const box = new THREE.Box3().setFromObject(root.userData.model);
@@ -2421,17 +2446,27 @@ function flameTex() { if (_flame) return _flame; const [c, g] = canvas(64, 96); 
 export function fxBurn(i, on) {
   const b = buildings[i]; if (!b) return;
   if (on) {
+    if (b.userData.flames) fxBurn(i, false);
     const flames = new THREE.Group();
-    for (let k = 0; k < 5; k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(rnd(-0.18, 0.18), rnd(0.15, 0.45), rnd(-0.15, 0.15)); sp.scale.setScalar(rnd(0.25, 0.38)); sp.userData.flick = Math.random() * 6; flames.add(sp); }
+    for (let k = 0; k < 6; k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(rnd(-0.2, 0.2), rnd(0.15, 0.5), rnd(-0.18, 0.18)); sp.scale.setScalar(rnd(0.28, 0.44)); sp.userData.flick = Math.random() * 6; flames.add(sp); }
     onFx(flames); b.add(flames); b.userData.flames = flames;
-  } else if (b.userData.flames) { b.remove(b.userData.flames); b.userData.flames = null; }
+    shockwave3d(b.position, { color: '#ff6b24', maxScale: 1.85, dur: 0.68, rings: 2 });
+    impactFlash3d(b.position.clone().setY(TH + 0.42), '#ff8c2e', 2.0, 0.45);
+  } else if (b.userData.flames) {
+    b.userData.flames.children.forEach((sp) => sp.material?.dispose?.());
+    b.remove(b.userData.flames);
+    b.userData.flames = null;
+  }
 }
 export function fxShake(i, ms = 500) { const b = buildings[i]; if (b) b.userData.shakeUntil = performance.now() + ms; }
 export function collapse(i) {
   const b = buildings[i]; if (!b) return;
   b.userData.anim = 'crumble'; b.userData.t0 = performance.now();
+  const debrisGeo = getSharedDebrisGeo();
+  const cols = ['#69503d', '#3e3847', '#b59a78', '#7d3428'];
+  shockwave3d(b.position, { color: '#ff8a4c', maxScale: 1.75, dur: 0.62, rings: 2 });
   for (let k = 0; k < 14; k++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.04), wlop(['#69503d', '#3e3847', '#b59a78', '#7d3428'][k % 4], { roughness: 0.6 }));
+    const m = new THREE.Mesh(debrisGeo, wlop(cols[k % 4], { roughness: 0.6 }));
     m.position.copy(b.position).add(new THREE.Vector3(rnd(-0.15, 0.15), rnd(0.1, 0.4), rnd(-0.15, 0.15)));
     const v = new THREE.Vector3(rnd(-1.4, 1.4), rnd(1.5, 3), rnd(-1.4, 1.4)), spin = new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9));
     m.castShadow = true; ctx.groups.fx.add(m);
@@ -2956,15 +2991,16 @@ function updateDice(t, dt) {
   });
 }
 
-// ======================= hiệu ứng ánh sáng WLOP =======================
+// ======================= hiệu ứng ánh sáng WLOP (tối ưu giải phóng VRAM & zero shader recompile) =======================
 let _smoke;
 function smokeTex() { if (_smoke) return _smoke; const [c, g] = canvas(64, 64); const r = g.createRadialGradient(32, 32, 2, 32, 32, 30); r.addColorStop(0, 'rgba(255,244,216,.95)'); r.addColorStop(1, 'rgba(255,244,216,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (_smoke = texOf(c)); }
 export function puffs(pos, n) {
   for (let k = 0; k < n; k++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex(), transparent: true, depthWrite: false, color: '#e6d4b8' }));
+    const mat = new THREE.SpriteMaterial({ map: smokeTex(), transparent: true, depthWrite: false, color: '#e6d4b8' });
+    const sp = new THREE.Sprite(mat);
     sp.position.copy(pos).add(new THREE.Vector3(rnd(-0.25, 0.25), 0.1, rnd(-0.25, 0.25))); onFx(sp); ctx.groups.fx.add(sp);
     const v = new THREE.Vector3(rnd(-0.4, 0.4), rnd(0.3, 0.7), rnd(-0.4, 0.4)), t0 = performance.now();
-    ctx.anims.add((t, dt) => { const a = (performance.now() - t0) / 1000; sp.position.addScaledVector(v, dt); sp.scale.setScalar(0.2 + a * 0.7); sp.material.opacity = Math.max(0, 0.82 - a * 0.75); if (a > 1.15) { ctx.groups.fx.remove(sp); return false; } return true; });
+    ctx.anims.add((t, dt) => { const a = (performance.now() - t0) / 1000; sp.position.addScaledVector(v, dt); sp.scale.setScalar(0.2 + a * 0.7); mat.opacity = Math.max(0, 0.82 - a * 0.75); if (a > 1.15) { ctx.groups.fx.remove(sp); mat.dispose(); return false; } return true; });
   }
 }
 function spark(color, size) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); s.scale.setScalar(size); onFx(s); return s; }
@@ -2972,16 +3008,18 @@ export function sparkle(pos, color = '#ffe59c', n = 14, up = 2.2) {
   for (let k = 0; k < n; k++) {
     const s = spark(color, rnd(0.09, 0.18)); s.position.copy(pos).add(new THREE.Vector3(rnd(-0.15, 0.15), 0, rnd(-0.15, 0.15))); ctx.groups.fx.add(s);
     const v = new THREE.Vector3(rnd(-1, 1), rnd(1, up), rnd(-1, 1)), t0 = performance.now(), life = rnd(0.7, 1.2);
-    ctx.anims.add((t, dt) => { const a = (performance.now() - t0) / 1000; v.y -= 3.2 * dt; s.position.addScaledVector(v, dt); s.material.opacity = Math.max(0, 1 - a / life); if (a > life) { ctx.groups.fx.remove(s); return false; } return true; });
+    ctx.anims.add((t, dt) => { const a = (performance.now() - t0) / 1000; v.y -= 3.2 * dt; s.position.addScaledVector(v, dt); s.material.opacity = Math.max(0, 1 - a / life); if (a > life) { ctx.groups.fx.remove(s); s.material.dispose(); return false; } return true; });
   }
 }
 let _beam;
 function beamTex() { if (_beam) return _beam; const [c, g] = canvas(64, 256); const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.4, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 256); const hg = g.createLinearGradient(0, 0, 64, 0); hg.addColorStop(0, 'rgba(0,0,0,1)'); hg.addColorStop(0.5, 'rgba(0,0,0,0)'); hg.addColorStop(1, 'rgba(0,0,0,1)'); g.globalCompositeOperation = 'destination-out'; g.fillStyle = hg; g.fillRect(0, 0, 64, 256); return (_beam = texOf(c)); }
 function beam(pos, color = '#ffd76a', h = 3.2, life = 1.6) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, h, 24, 1, true), flat(color, { map: beamTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  const mat = flat(color, { map: beamTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(getSharedBeamGeo(), mat);
+  m.scale.set(1, h, 1);
   m.position.copy(pos).setY(pos.y + h / 2); onFx(m); ctx.groups.fx.add(m);
   const t0 = performance.now();
-  ctx.anims.add(() => { const a = (performance.now() - t0) / 1000 / life; m.material.opacity = a < 0.15 ? a / 0.15 : Math.max(0, 1 - (a - 0.15) / 0.85); m.scale.set(1 + Math.sin(a * Math.PI) * 0.3, 1, 1 + Math.sin(a * Math.PI) * 0.3); m.rotation.y += 0.02; if (a >= 1) { ctx.groups.fx.remove(m); return false; } return true; });
+  ctx.anims.add(() => { const a = (performance.now() - t0) / 1000 / life; mat.opacity = a < 0.15 ? a / 0.15 : Math.max(0, 1 - (a - 0.15) / 0.85); const w = 1 + Math.sin(a * Math.PI) * 0.3; m.scale.set(w, h, w); m.rotation.y += 0.02; if (a >= 1) { ctx.groups.fx.remove(m); mat.dispose(); return false; } return true; });
 }
 const FW_COLORS = ['#ff6b8b', '#ffd86b', '#6be0ff', '#72f5be', '#ffb057', '#d18cff', '#ffffff'];
 function firework(pos, delay = 0, color) {
@@ -2995,28 +3033,63 @@ function firework(pos, delay = 0, color) {
     if (!done) {
       rocket.visible = true; const k = Math.min(1, a / 0.55); rocket.position.y = pos.y + (topY - pos.y) * ease.outCubic(k);
       if (k >= 1) {
-        done = true; ctx.groups.fx.remove(rocket);
+        done = true; ctx.groups.fx.remove(rocket); rocket.material.dispose();
         const c = rocket.position.clone();
-        for (let i = 0; i < 40; i++) {
+        // Chớp ánh sáng cộng dồn không dùng PointLight động -> triệt tiêu hoàn toàn hiện tượng giật khung biên dịch shader!
+        impactFlash3d(c, cr, 3.2, 0.48);
+        for (let i = 0; i < 36; i++) {
           const s = spark(i % 5 === 0 ? '#ffffff' : cr, rnd(0.1, 0.18)); s.position.copy(c); ctx.groups.fx.add(s);
           const v = new THREE.Vector3().randomDirection().multiplyScalar(rnd(1.6, 2.4)), b0 = performance.now(), life = rnd(1, 1.5);
-          ctx.anims.add((t, dt) => { const q = (performance.now() - b0) / 1000; v.multiplyScalar(1 - dt * 1.8); v.y -= 1.2 * dt; s.position.addScaledVector(v, dt); s.material.opacity = Math.max(0, 1 - q / life) * (0.7 + 0.3 * Math.sin(q * 40)); if (q > life) { ctx.groups.fx.remove(s); return false; } return true; });
+          ctx.anims.add((t, dt) => { const q = (performance.now() - b0) / 1000; v.multiplyScalar(1 - dt * 1.8); v.y -= 1.2 * dt; s.position.addScaledVector(v, dt); s.material.opacity = Math.max(0, 1 - q / life) * (0.7 + 0.3 * Math.sin(q * 40)); if (q > life) { ctx.groups.fx.remove(s); s.material.dispose(); return false; } return true; });
         }
-        const fl = new THREE.PointLight(cr, 6, 8, 1.5); fl.position.copy(c); ctx.groups.fx.add(fl);
-        const fb = performance.now(); ctx.anims.add(() => { const q = (performance.now() - fb) / 450; fl.intensity = 6 * Math.max(0, 1 - q); if (q >= 1) { ctx.groups.fx.remove(fl); return false; } return true; });
         return false;
       }
     }
     return true;
   });
 }
-export function fireworks(i) { const p = tp(i, 0, 0.5, TH); for (let k = 0; k < 3; k++) firework(p.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3))), k * 260); ctx.cam.punch = Math.max(ctx.cam.punch, 0.06); }
+export function fireworks(i) { const p = tp(i, 0, 0.5, TH); shockwave3d(p, { color: '#ff6ba8', maxScale: 2.2, dur: 0.78, rings: 2 }); for (let k = 0; k < 3; k++) firework(p.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3))), k * 260); ctx.cam.punch = Math.max(ctx.cam.punch, 0.06); }
 export function celebrate(list) {
-  (list || []).forEach((i, k) => { const p = tp(i, 0, 0.4, TH); setTimeout(() => { beam(p, '#ffd76a', 3, 1.4); sparkle(p, '#ffe27a', 16); }, k * 220); firework(p, 300 + k * 260, ['#ffd60a', '#ff4d6d', '#06d6a0'][k % 3]); });
+  (list || []).forEach((i, k) => { const p = tp(i, 0, 0.4, TH); setTimeout(() => { beam(p, '#ffd76a', 3, 1.4); shockwave3d(p, { color: '#ffd86b', maxScale: 2.0, dur: 0.72, rings: 2 }); sparkle(p, '#ffe27a', 16); }, k * 220); firework(p, 300 + k * 260, ['#ffd60a', '#ff4d6d', '#06d6a0'][k % 3]); });
   ctx.cam.punch = Math.max(ctx.cam.punch, 0.1);
 }
+export function tileShockwave(i, color = '#ffd86b', rings = 2) {
+  if (!TILE[i]) return;
+  const p = tp(i, 0, 0.5, TH);
+  shockwave3d(p, { color, maxScale: 2.0, dur: 0.68, rings });
+  burst3d(p, { color, count: 14, speed: 1.25, up: 2.1, size: 0.13 });
+}
+export function warpPortal(i, color = '#76f2ff') {
+  if (!TILE[i]) return;
+  warpPortal3d(tp(i, 0, 0.5, TH), color, 0.9);
+}
+export function doubleRollFx(color = '#ffd86b') {
+  const c = new THREE.Vector3(0, TH + 0.12, 0);
+  shockwave3d(c, { color, maxScale: 2.8, dur: 0.78, rings: 3 });
+  impactFlash3d(new THREE.Vector3(0, TH + 0.45, 0), color, 2.8, 0.45);
+  burst3d(c, { color, color2: '#ffffff', count: 22, speed: 1.85, up: 2.8, size: 0.16 });
+}
+export function bankruptToken(pid, lostTiles = []) {
+  const tk = tokens[pid];
+  if (tk) {
+    if (tk.model) {
+      tk.model.wrap.userData.dead = true;
+      tk.model.play('die', { once: true });
+    }
+    bankruptVortex3d(tk.grp.position.clone(), tk.color);
+  }
+  (lostTiles || []).forEach((tileIdx, idx) => {
+    setTimeout(() => { collapse(tileIdx); }, 180 + idx * 140);
+  });
+}
+export function bankruptStrike(pid, color = '#ff2e58') {
+  const tk = tokens[pid];
+  if (tk) orbitalStrike3d(tk.grp.position.clone(), color);
+}
 function buildFx(pos, lvl) {
-  puffs(pos, 6); sparkle(pos.clone().setY(pos.y + 0.3), '#fff2b0', lvl >= 4 ? 26 : 12);
+  puffs(pos, 6);
+  shockwave3d(pos, { color: lvl >= 4 ? '#ffe078' : '#ffd26b', maxScale: lvl >= 4 ? 2.5 : 1.55, dur: 0.68, rings: lvl >= 4 ? 3 : 1 });
+  sparkle(pos.clone().setY(pos.y + 0.3), '#fff2b0', lvl >= 4 ? 24 : 12);
   if (lvl >= 4) { beam(pos, '#ffd76a', 3.6, 1.7); firework(pos, 450, '#ffd60a'); ctx.cam.punch = Math.max(ctx.cam.punch, 0.08); }
 }
 
@@ -3035,30 +3108,47 @@ export function setTarget(i, label) {
   if (i < 0) { markerGrp.visible = false; setTileTarget(-1); return; }
   setTileTarget(i);
   markerGrp.position.copy(tp(i, 0, 0.5, TH));
-  if (markerLabel) markerGrp.remove(markerLabel);
+  if (markerLabel) { markerGrp.remove(markerLabel); disposeSpriteLabel(markerLabel); markerLabel = null; }
   markerLabel = labelSprite(String(label), { bg: '#b87616', fg: '#fff6d8', border: '#ffe59c', h: 0.3 });
   markerLabel.position.y = 1.15; markerGrp.add(markerLabel);
   markerGrp.visible = true;
 }
 function updateMarker(t) { if (!markerGrp?.visible) return; markerGrp.userData.ring.scale.setScalar(1 + 0.12 * Math.sin(t * 7)); if (markerLabel) markerLabel.position.y = 1.15 + Math.abs(Math.sin(t * 5)) * 0.15; }
 
-// ======================= kho báu giữa bàn (xu vàng + rương gỗ gụ khảm đồng) =======================
+// ======================= kho báu giữa bàn (tái sử dụng geometry, không rò rỉ VRAM) =======================
 let pileGrp = null;
+let _pileGeos = null;
+function getPileGeos() {
+  if (!_pileGeos) {
+    _pileGeos = {
+      coin: new THREE.CylinderGeometry(0.11, 0.11, 0.035, 24),
+      coinRim: new THREE.TorusGeometry(0.085, 0.006, 6, 24),
+      chestBox: new RoundedBoxGeometry(0.62, 0.32, 0.42, 2, 0.03),
+      chestLid: new THREE.CylinderGeometry(0.21, 0.21, 0.62, 20, 1, false, 0, Math.PI),
+      chestBand: new RoundedBoxGeometry(0.05, 0.36, 0.44, 1, 0.01),
+      chestLock: new RoundedBoxGeometry(0.09, 0.1, 0.03, 1, 0.01),
+      chestCoin: new THREE.CylinderGeometry(0.06, 0.06, 0.02, 16),
+    };
+  }
+  return _pileGeos;
+}
 function coinStack(n) {
-  const g = new THREE.Group(), m = wlop('#ecc054', { metalness: 0.9, roughness: 0.22, rim: 0.78 }), rim = wlop('#9e6f18', { metalness: 0.85, roughness: 0.3 });
+  const g = new THREE.Group(), geos = getPileGeos();
+  const m = wlop('#ecc054', { metalness: 0.9, roughness: 0.22, rim: 0.78 }), rim = wlop('#9e6f18', { metalness: 0.85, roughness: 0.3 });
   for (let k = 0; k < n; k++) {
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.035, 24), [m, m, m]); c.position.set(rnd(-0.01, 0.01), 0.02 + k * 0.038, rnd(-0.01, 0.01)); g.add(c);
-    const r = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.006, 6, 24), rim); r.rotation.x = Math.PI / 2; r.position.y = c.position.y + 0.018; g.add(r);
+    const c = new THREE.Mesh(geos.coin, [m, m, m]); c.position.set(rnd(-0.01, 0.01), 0.02 + k * 0.038, rnd(-0.01, 0.01)); g.add(c);
+    const r = new THREE.Mesh(geos.coinRim, rim); r.rotation.x = Math.PI / 2; r.position.y = c.position.y + 0.018; g.add(r);
   }
   g.userData.height = 0.04 * n; return g;
 }
 function chest() {
-  const g = new THREE.Group(), wood = wlop('#3d1c12', { roughness: 0.45, metalness: 0.15 }), gold = wlop('#ecc054', { metalness: 0.92, roughness: 0.2, rim: 0.8 });
-  const box = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.32, 0.42, 2, 0.03), wood); box.position.y = 0.16; g.add(box);
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.62, 20, 1, false, 0, Math.PI), wood); lid.rotation.z = Math.PI / 2; lid.rotation.y = Math.PI / 2; lid.position.set(0, 0.32, 0); lid.scale.set(1, 1, 0.7); g.add(lid);
-  [-0.22, 0.22].forEach((x) => { const b = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.36, 0.44, 1, 0.01), gold); b.position.set(x, 0.17, 0); g.add(b); });
-  const lock = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.1, 0.03, 1, 0.01), gold); lock.position.set(0, 0.28, 0.22); g.add(lock);
-  for (let k = 0; k < 7; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 16), gold); c.position.set(rnd(-0.2, 0.2), 0.36 + rnd(0, 0.05), rnd(-0.1, 0.1)); c.rotation.set(rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5)); g.add(c); }
+  const g = new THREE.Group(), geos = getPileGeos();
+  const wood = wlop('#3d1c12', { roughness: 0.45, metalness: 0.15 }), gold = wlop('#ecc054', { metalness: 0.92, roughness: 0.2, rim: 0.8 });
+  const box = new THREE.Mesh(geos.chestBox, wood); box.position.y = 0.16; g.add(box);
+  const lid = new THREE.Mesh(geos.chestLid, wood); lid.rotation.z = Math.PI / 2; lid.rotation.y = Math.PI / 2; lid.position.set(0, 0.32, 0); lid.scale.set(1, 1, 0.7); g.add(lid);
+  [-0.22, 0.22].forEach((x) => { const b = new THREE.Mesh(geos.chestBand, gold); b.position.set(x, 0.17, 0); g.add(b); });
+  const lock = new THREE.Mesh(geos.chestLock, gold); lock.position.set(0, 0.28, 0.22); g.add(lock);
+  for (let k = 0; k < 7; k++) { const c = new THREE.Mesh(geos.chestCoin, gold); c.position.set(rnd(-0.2, 0.2), 0.36 + rnd(0, 0.05), rnd(-0.1, 0.1)); c.rotation.set(rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5)); g.add(c); }
   g.userData.height = 0.5; return g;
 }
 export function showPile(amount) {

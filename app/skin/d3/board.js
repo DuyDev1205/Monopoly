@@ -643,15 +643,23 @@ function updateGravityHalo(t) {
   u.violetRingMat.opacity = 0.20 + 0.07 * (1 - breath);
 }
 
+const _bulbC = new THREE.Color();
+const _bulbOn = new THREE.Color();
+const _bulbOff = new THREE.Color();
+const _tileSideC = new THREE.Color();
+
 function updateBulbs(t) {
   if (!bulbs || !T) return;
-  const n = bulbs.count, c = new THREE.Color(), on = col(T.bulb), off = col(T.bulbOff);
+  const n = bulbs.count;
+  _bulbOn.set(T.bulb);
+  _bulbOff.set(T.bulbOff);
   const head = (t * 10) % n;
   for (let k = 0; k < n; k++) {
     const d = Math.min(Math.abs(k - head), n - Math.abs(k - head));
     const wave = 0.35 + 0.25 * Math.sin(t * 2.2 + k * 0.45);
     const v = wave + Math.max(0, 1 - d / 5) * 0.9;
-    c.copy(off).lerp(on, Math.min(1, v)); bulbs.setColorAt(k, c);
+    _bulbC.copy(_bulbOff).lerp(_bulbOn, Math.min(1, v));
+    bulbs.setColorAt(k, _bulbC);
   }
   bulbs.instanceColor.needsUpdate = true;
 }
@@ -2095,7 +2103,7 @@ export function setTileTarget(i) { tiles.forEach((Ti, k) => { Ti.st.target = k =
 
 function updateTiles(t, dt) {
   const pulse = 0.5 + 0.5 * Math.sin(t * 6);
-  const sideC = col(T.tileSide);
+  _tileSideC.set(T.tileSide);
   tiles.forEach((Ti) => {
     const s = Ti.st;
     s.step = Math.max(0, s.step - dt * 2.2); s.flash = Math.max(0, s.flash - dt * 1.6);
@@ -2113,7 +2121,7 @@ function updateTiles(t, dt) {
     Ti.grp.position.y = s.lift;
     const b = s.dim ? 0.42 : 1 + s.flash * 0.28;
     Ti.top.material.color.setScalar(b);
-    Ti.body.material.color.copy(sideC).multiplyScalar(s.dim ? 0.55 : 1);
+    Ti.body.material.color.copy(_tileSideC).multiplyScalar(s.dim ? 0.55 : 1);
   });
 }
 
