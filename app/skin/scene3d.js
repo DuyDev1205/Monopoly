@@ -79,7 +79,11 @@ let _tileBodies = [];
 const DEFAULT_FOV = 33;
 const INSPECT_D = 2.48;
 
-// Bộ điều phối chất lượng động & chống tụt FPS (Auto-FPS Governor)
+// Bộ điều phối chất lượng động & chống tụt FPS (Auto-FPS Governor + nhận diện Mobile tự tối ưu pin/GPU)
+const IS_MOBILE = typeof window !== 'undefined' && (
+  window.matchMedia?.('(pointer: coarse)')?.matches ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+);
 const GFX_MODES = ['auto', 'high', 'balanced', 'smooth'];
 const GFX_TIER_MAP = { high: 2, balanced: 1, smooth: 0 };
 let gfxMode = (() => {
@@ -88,7 +92,7 @@ let gfxMode = (() => {
     return GFX_MODES.includes(v) ? v : 'auto';
   } catch { return 'auto'; }
 })();
-let perfTier = gfxMode === 'auto' ? 2 : GFX_TIER_MAP[gfxMode];
+let perfTier = gfxMode === 'auto' ? (IS_MOBILE ? 1 : 2) : GFX_TIER_MAP[gfxMode];
 let lastLoopNow = 0;
 let ewmaFrameMs = 16.67;
 let slowStreak = 0;
@@ -119,7 +123,7 @@ export function setGraphicsMode(m) {
   try { localStorage.setItem('ctp_gfx_mode', k); } catch {}
   slowStreak = 0;
   fastStreak = 0;
-  applyPerfTier(k === 'auto' ? 2 : GFX_TIER_MAP[k]);
+  applyPerfTier(k === 'auto' ? (IS_MOBILE ? 1 : 2) : GFX_TIER_MAP[k]);
   return gfxMode;
 }
 export const getGraphicsMode = () => gfxMode;
@@ -223,7 +227,8 @@ export async function init({ stage } = {}) {
   hemi = new THREE.HemisphereLight('#aebeff', '#141028', 1.15); scene.add(hemi);
   key = new THREE.DirectionalLight('#ffdfaf', 2.05);
   key.position.set(-7.5, 13.5, 8.0); key.castShadow = true;
-  key.shadow.mapSize.set(1536, 1536);
+  const shSize = IS_MOBILE ? 1024 : 1536;
+  key.shadow.mapSize.set(shSize, shSize);
   Object.assign(key.shadow.camera, { left: -8.2, right: 8.2, top: 8.2, bottom: -8.2, near: 2.5, far: 36 });
   key.shadow.bias = -0.00028; key.shadow.normalBias = 0.016; key.shadow.radius = 2.6;
   scene.add(key, key.target);
@@ -251,14 +256,17 @@ export async function init({ stage } = {}) {
   P.buildMarker();
   bindOrbit();
   let resizeRaf = 0;
-  addEventListener('resize', () => {
+  const onViewportResize = () => {
     if (resizeRaf) return;
     resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; fitCamera(); });
-  }, { passive: true });
+  };
+  addEventListener('resize', onViewportResize, { passive: true });
+  addEventListener('orientationchange', onViewportResize, { passive: true });
   fitCamera();
   syncHidden();
   renderer.setAnimationLoop(loop);
   document.body.classList.add('gl');
+  if (IS_MOBILE) document.body.classList.add('is-mobile');
   if (pf) pf.initMs = +(performance.now() - tInit0).toFixed(2);
   schedulePrewarm();
   return true;
@@ -579,11 +587,24 @@ function fitCamera() {
     camera.updateProjectionMatrix();
     return;
   }
-  // Vùng khung an toàn trung tâm: tránh thanh trạng thái phía trên, chừa biên cho chân đế phía dưới, tách gọn 4 thẻ người chơi ở 4 góc
-  const topPad = Math.max(108, Math.min(164, Hv * 0.156));
-  const botPad = Math.max(44, Math.min(72, Hv * 0.064));
-  const sidePad = Math.max(54, Wv * 0.055);
-  const rect = { x: sidePad, y: topPad, w: Wv - sidePad * 2, h: Hv - topPad - botPad };
+  // Vùng khung an toàn trung tâm thích ứng Desktop, Điện thoại dọc (Portrait) & Điện thoại ngang (Landscape)
+  let topPad, botPad, sidePad;
+  if (Wv <= 720 && Hv > Wv) {
+    // Portrait mobile: chừa viền ngang đủ thoáng cho mép vàng bàn cờ 3D & chừa khung trên/dưới cho 4 thẻ + nút Gieo
+    topPad = Math.max(152, Math.min(220, Hv * 0.21));
+    botPad = Math.max(156, Math.min(215, Hv * 0.20));
+    sidePad = Math.max(18, Wv * 0.055);
+  } else if (Hv <= 500 && Wv > Hv) {
+    // Landscape mobile: chừa 2 bên cho 4 thẻ người chơi gọn
+    topPad = Math.max(54, Hv * 0.14);
+    botPad = Math.max(38, Hv * 0.10);
+    sidePad = Math.max(176, Wv * 0.22);
+  } else {
+    topPad = Math.max(108, Math.min(164, Hv * 0.156));
+    botPad = Math.max(44, Math.min(72, Hv * 0.064));
+    sidePad = Math.max(54, Wv * 0.055);
+  }
+  const rect = { x: sidePad, y: topPad, w: Math.max(120, Wv - sidePad * 2), h: Math.max(140, Hv - topPad - botPad) };
   const dir = camDir(HERO.az, HERO.el);
   const pts = [];
   const R = W / 2 + 0.12;
@@ -705,22 +726,56 @@ function backdropView() {
   return { horizon, zoom: 1 + ((s.cZ ?? 1) * ctx.cam.f - 1) * -0.18, shiftX: -(s.cAz ?? 0) * innerWidth * 0.32, shiftY: 0 };
 }
 function bindOrbit() {
-  let drag = null, moved = false;
-  const inStage = (e) => !cutsceneCam.active && mode === 'game' && stageEl && e.target.closest?.('.stage') && !e.target.closest('.hud > *, button, input, select, a, .modal, .panel, #td-insp-bar');
-  addEventListener('pointerdown', (e) => { if (!inStage(e) || e.button > 0) return; drag = { x: e.clientX, y: e.clientY, az: orbit.az, el: orbit.el }; moved = false; }, true);
-  addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!moved && Math.hypot(dx, dy) < 6) return;
-    moved = true;
-    orbit.az = drag.az - dx * 0.006;
-    orbit.el = Math.max(LIM.elMin - HERO.el, Math.min(LIM.elMax - HERO.el, drag.el + dy * 0.005));
+  let drag = null, moved = false, pinch = null;
+  const activePtrs = new Map();
+  const inStage = (e) => !cutsceneCam.active && mode === 'game' && stageEl && e.target.closest?.('.stage') && !e.target.closest('.hud > *, .topbar, .statusbar, .pc, .side-panel, .chat, button, input, select, a, .modal, .panel, #td-insp-bar');
+  const ptrDist = () => {
+    const it = activePtrs.values();
+    const a = it.next().value, b = it.next().value;
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  addEventListener('pointerdown', (e) => {
+    if (!inStage(e) || (e.pointerType === 'mouse' && e.button > 0)) return;
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 1) {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, az: orbit.az, el: orbit.el, touch: e.pointerType !== 'mouse' };
+      pinch = null;
+      moved = false;
+    } else if (activePtrs.size === 2) {
+      // Cảm ứng 2 ngón thu phóng (Pinch-to-Zoom) mượt trên Mobile & Tablet
+      drag = null;
+      moved = true;
+      pinch = { dist: Math.max(20, ptrDist()), zoom: inspectId >= 0 ? orbit.inspectZoom : orbit.zoom };
+    }
   }, true);
-  addEventListener('pointerup', () => { drag = null; }, true);
-  addEventListener('pointercancel', () => { drag = null; }, true);
+  addEventListener('pointermove', (e) => {
+    if (activePtrs.has(e.pointerId)) activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && activePtrs.size >= 2) {
+      const d = Math.max(20, ptrDist());
+      const next = pinch.zoom * (pinch.dist / d);
+      if (inspectId >= 0) orbit.inspectZoom = Math.max(LIM.iMin, Math.min(LIM.iMax, next));
+      else orbit.zoom = Math.max(LIM.zMin, Math.min(LIM.zMax, next));
+      return;
+    }
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < (drag.touch ? 8 : 6)) return;
+    moved = true;
+    const sens = drag.touch ? 0.0078 : 0.006;
+    orbit.az = drag.az - dx * sens;
+    orbit.el = Math.max(LIM.elMin - HERO.el, Math.min(LIM.elMax - HERO.el, drag.el + dy * (drag.touch ? 0.0062 : 0.005)));
+  }, true);
+  const endPtr = (e) => {
+    activePtrs.delete(e.pointerId);
+    if (drag && e.pointerId === drag.id) drag = null;
+    if (activePtrs.size < 2) pinch = null;
+  };
+  addEventListener('pointerup', endPtr, true);
+  addEventListener('pointercancel', endPtr, true);
   addEventListener('click', (e) => {
+    if (!inStage(e)) { moved = false; return; }
     if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); return; }
-    if (mode === 'game' && !B.pickActive && inStage(e)) {
+    if (mode === 'game' && !B.pickActive) {
       const pid = pickToken(e.clientX, e.clientY);
       if (pid >= 0) {
         inspectPlayer(pid);
