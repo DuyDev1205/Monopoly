@@ -111,9 +111,10 @@ export function prewarmVfx3d() {
   const t2 = vortexTex();
   const t3 = portalTex();
   getGeo('plane1', () => new THREE.PlaneGeometry(1, 1));
-  getGeo('beamCyl', () => new THREE.CylinderGeometry(0.32, 0.36, 1, 24, 1, true));
+  getGeo('beamCyl', () => new THREE.CylinderGeometry(0.32, 0.36, 1, 20, 1, true));
   getGeo('debrisBox', () => new THREE.BoxGeometry(0.052, 0.036, 0.044));
   getGeo('shardOct', () => new THREE.OctahedronGeometry(0.055, 0));
+  getGeo('strikeTorus', () => new THREE.TorusGeometry(0.95, 0.032, 8, 36));
   if (ctx.renderer?.initTexture) {
     try {
       ctx.renderer.initTexture(t1);
@@ -337,7 +338,7 @@ export function bankruptVortex3d(pos, playerColor = '#ff385c') {
   });
 
   // 2) Sóng xung kích kép + chớp đỏ hoàng kim
-  shockwave3d(pos, { color: '#ff385c', maxScale: 3.1, dur: 0.95, rings: 3 });
+  shockwave3d(pos, { color: '#ff385c', maxScale: 3.1, dur: 0.95, rings: 2 });
   impactFlash3d(pos.clone().setY(TH + 0.62), '#ff5268', 3.4, 0.65);
 
   // 3) Cột ánh sáng đỏ sẫm nuốt chửng quân cờ
@@ -371,57 +372,67 @@ export function bankruptVortex3d(pos, playerColor = '#ff385c') {
     return true;
   });
 
-  // 4) 24 mảnh vỡ tinh thể vàng/đỏ tung nổ từ tượng nhân vật
-  const shardColors = ['#ff385c', '#ffd260', playerColor || '#ff6b6b', '#4d0a1a'];
-  for (let k = 0; k < 24; k++) {
-    const sMat = new THREE.MeshBasicMaterial({
-      color: shardColors[k % shardColors.length],
-      transparent: true,
-      opacity: 0.96,
-    });
-    const m = new THREE.Mesh(shardGeo, sMat);
-    m.position.set(pos.x + rnd(-0.18, 0.18), TH + rnd(0.25, 1.05), pos.z + rnd(-0.18, 0.18));
-    m.scale.set(rnd(0.6, 1.5), rnd(0.6, 1.6), rnd(0.5, 1.2));
-    m.raycast = () => {};
-    onFx(m);
-    ctx.groups.fx.add(m);
+  // 4) 16 mảnh vỡ tinh thể gộp chung 1 InstancedMesh (1 draw-call duy nhất thay 24 mesh rời -> 0 khựng!)
+  const SHARDS = 16;
+  const shardColors = [new THREE.Color('#ff385c'), new THREE.Color('#ffd260'), new THREE.Color(playerColor || '#ff6b6b'), new THREE.Color('#6e1026')];
+  const instMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.96 });
+  const inst = new THREE.InstancedMesh(shardGeo, instMat, SHARDS);
+  inst.raycast = () => {};
+  onFx(inst);
+  ctx.groups.fx.add(inst);
 
-    const ang = (k / 24) * Math.PI * 2 + rnd(-0.25, 0.25);
+  const dummy = new THREE.Object3D();
+  const sData = Array.from({ length: SHARDS }, (_, k) => {
+    const ang = (k / SHARDS) * Math.PI * 2 + rnd(-0.25, 0.25);
     const spd = rnd(1.0, 2.7);
-    let vx = Math.cos(ang) * spd;
-    let vy = rnd(1.4, 3.6);
-    let vz = Math.sin(ang) * spd;
-    const rx = rnd(-9, 9), ry = rnd(-9, 9);
-    const life = rnd(1.4, 2.2);
-    const st0 = performance.now() + 260;
+    inst.setColorAt(k, shardColors[k % shardColors.length]);
+    return {
+      x: pos.x + rnd(-0.18, 0.18), y: TH + rnd(0.25, 1.05), z: pos.z + rnd(-0.18, 0.18),
+      vx: Math.cos(ang) * spd, vy: rnd(1.4, 3.6), vz: Math.sin(ang) * spd,
+      rx: rnd(-9, 9), ry: rnd(-9, 9), ax: 0, ay: 0,
+      sx: rnd(0.65, 1.5), sy: rnd(0.65, 1.6), sz: rnd(0.5, 1.2),
+    };
+  });
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
 
-    ctx.anims.add((_t, dt) => {
-      const a = (performance.now() - st0) / 1000 / life;
-      if (a < 0) return true;
-      if (a >= 1) {
-        ctx.groups.fx.remove(m);
-        sMat.dispose();
-        return false;
+  const st0 = performance.now() + 260;
+  const sLife = 1.85;
+  ctx.anims.add((_t, dt) => {
+    const a = (performance.now() - st0) / 1000 / sLife;
+    if (a < 0) return true;
+    if (a >= 1) {
+      ctx.groups.fx.remove(inst);
+      instMat.dispose();
+      inst.dispose();
+      return false;
+    }
+    for (let k = 0; k < SHARDS; k++) {
+      const d = sData[k];
+      d.vy -= 7.8 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      if (d.y < TH + 0.03) {
+        d.y = TH + 0.03;
+        d.vy = Math.abs(d.vy) * 0.34;
+        d.vx *= 0.62;
+        d.vz *= 0.62;
       }
-      vy -= 7.8 * dt;
-      m.position.x += vx * dt;
-      m.position.y += vy * dt;
-      m.position.z += vz * dt;
-      if (m.position.y < TH + 0.03) {
-        m.position.y = TH + 0.03;
-        vy = Math.abs(vy) * 0.34;
-        vx *= 0.62;
-        vz *= 0.62;
-      }
-      m.rotation.x += rx * dt;
-      m.rotation.y += ry * dt;
-      sMat.opacity = a > 0.7 ? (1 - a) / 0.3 : 0.96;
-      return true;
-    });
-  }
+      d.ax += d.rx * dt;
+      d.ay += d.ry * dt;
+      dummy.position.set(d.x, d.y, d.z);
+      dummy.rotation.set(d.ax, d.ay, 0);
+      dummy.scale.set(d.sx, d.sy, d.sz);
+      dummy.updateMatrix();
+      inst.setMatrixAt(k, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    instMat.opacity = a > 0.7 ? (1 - a) / 0.3 : 0.96;
+    return true;
+  });
 
-  // 5) Tro tàn & tia lửa đỏ bốc xoáy lên trời
-  burst3d(pos.clone().setY(TH + 0.45), { color: '#ff425e', color2: '#ffd466', count: 28, speed: 1.8, up: 3.4, size: 0.17, gravity: 1.4 });
+  // 5) Tro tàn & tia lửa đỏ bốc xoáy lên trời (gọn nhẹ)
+  burst3d(pos.clone().setY(TH + 0.45), { color: '#ff425e', color2: '#ffd466', count: 10, speed: 1.8, up: 3.4, size: 0.17, gravity: 1.4 });
 }
 
 /** Đòn Thiên Lôi / Chùm Năng Lượng Kết Liễu 3D giáng thẳng từ trời xuống tượng trên bàn cờ */
@@ -458,8 +469,8 @@ export function orbitalStrike3d(pos, color = '#ff2e58') {
   onFx(core);
   ctx.groups.fx.add(outer, core);
 
-  // Vòng xích năng lượng 3D xoay quanh cột sét
-  const torusGeo = getGeo('strikeTorus', () => new THREE.TorusGeometry(0.95, 0.032, 8, 48));
+  // Vòng xích năng lượng 3D xoay quanh cột sét (dùng geometry đã prewarm)
+  const torusGeo = getGeo('strikeTorus', () => new THREE.TorusGeometry(0.95, 0.032, 8, 36));
   const ringMat = new THREE.MeshBasicMaterial({
     color: '#ffd55e',
     transparent: true,
@@ -474,10 +485,9 @@ export function orbitalStrike3d(pos, color = '#ff2e58') {
   onFx(rMesh);
   ctx.groups.fx.add(rMesh);
 
-  shockwave3d(pos, { color: '#ffd55e', maxScale: 4.2, dur: 1.05, rings: 3 });
-  shockwave3d(pos, { color, maxScale: 3.4, dur: 0.9, rings: 2, yOff: 0.05 });
-  impactFlash3d(pos.clone().setY(TH + 0.72), '#fff2cc', 4.6, 0.65);
-  burst3d(pos.clone().setY(TH + 0.35), { color: '#ffd55e', color2: color, count: 34, speed: 2.8, up: 4.2, size: 0.2, gravity: 2.2 });
+  shockwave3d(pos, { color: '#ffd55e', maxScale: 4.0, dur: 0.95, rings: 2 });
+  impactFlash3d(pos.clone().setY(TH + 0.72), '#fff2cc', 4.4, 0.62);
+  burst3d(pos.clone().setY(TH + 0.35), { color: '#ffd55e', color2: color, count: 12, speed: 2.6, up: 4.0, size: 0.2, gravity: 2.2 });
 
   const t0 = performance.now();
   const dur = 1.15;

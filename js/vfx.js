@@ -2,7 +2,7 @@
 // Effects: glowing sparks, shockwave rings, Bezier coin streams, execution slashes, crystal/crown shatters,
 // fireworks, card magic auras, screen-edge flashes, and trauma camera/screen shake.
 
-const MAX_PARTICLES = 280;
+const MAX_PARTICLES = 180;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 const easeOutQuad = (t) => 1 - (1 - t) ** 2;
@@ -98,11 +98,11 @@ export function createVFX({ get3D = () => null } = {}) {
     sigilRot: 0,
     impactUntil: 0,
     implode: 0,
-    lines: Array.from({ length: 68 }, (_, i) => ({
-      ang: (i / 68) * Math.PI * 2 + rnd(-0.03, 0.03),
+    lines: Array.from({ length: 42 }, (_, i) => ({
+      ang: (i / 42) * Math.PI * 2 + rnd(-0.03, 0.03),
       inner: rnd(0.24, 0.44),
       len: rnd(0.32, 0.72),
-      width: rnd(1.2, 4.6),
+      width: rnd(1.6, 4.2),
       speed: rnd(1.8, 4.2),
       phase: rnd(0, Math.PI * 2),
       warm: i % 3 === 0,
@@ -127,9 +127,10 @@ export function createVFX({ get3D = () => null } = {}) {
 
   function resize() {
     if (!canvas) return;
-    dpr = Math.min(1.5, window.devicePixelRatio || 1);
     w = window.innerWidth;
     h = window.innerHeight;
+    // Giữ DPR VFX <= 1.0 trên màn >= 1200px (hào quang cộng dồn nhìn nét như nhau nhưng nhẹ fillrate hơn 2.25x!)
+    dpr = Math.max(w, h) >= 1200 ? 1 : Math.min(1.25, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.floor(w * dpr));
     canvas.height = Math.max(1, Math.floor(h * dpr));
     canvas.style.width = `${w}px`;
@@ -159,8 +160,8 @@ export function createVFX({ get3D = () => null } = {}) {
 
     if (emberMode) {
       emberAcc += dt;
-      while (emberAcc > 0.045) {
-        emberAcc -= 0.045;
+      while (emberAcc > 0.075) {
+        emberAcc -= 0.075;
         addParticle({
           shape: Math.random() < 0.35 ? 'diamond' : 'spark',
           x: rnd(0, w),
@@ -196,24 +197,29 @@ export function createVFX({ get3D = () => null } = {}) {
       fxStage.sigilRot += dt * (fxStage.phase === 2 ? 1.85 : fxStage.phase === 4 ? 4.2 : 0.65);
       if (fxStage.phase === 4) fxStage.implode = Math.min(1, fxStage.implode + dt * 2.1);
 
-      // 0a. Tia tốc độ xuyên tâm (Anime Speedlines)
+      // 0a. Tia tốc độ xuyên tâm gộp chỉ 2 lệnh stroke() (thay 68 lệnh rời -> nhẹ gấp 30x!)
       if (fxStage.speedAlpha > 0.01) {
         ctx.save();
         ctx.translate(cx, cy);
         ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < fxStage.lines.length; i++) {
-          const L = fxStage.lines[i];
-          const pulse = 0.45 + 0.55 * Math.sin(fxStage.t * L.speed * 4.5 + L.phase);
-          const r0 = maxD * (L.inner + (1 - pulse) * 0.08) * (1 - fxStage.implode * 0.85);
-          const r1 = maxD * (L.inner + L.len) * (1 - fxStage.implode * 0.6);
-          const a = L.ang + fxStage.t * 0.06;
-          const ca = Math.cos(a), sa = Math.sin(a);
-          ctx.strokeStyle = L.warm ? fxStage.gold : fxStage.color;
-          ctx.globalAlpha = fxStage.speedAlpha * pulse * 0.46;
-          ctx.lineWidth = L.width;
+        ctx.lineCap = 'round';
+        for (let pass = 0; pass < 2; pass++) {
+          const isWarm = pass === 1;
+          ctx.strokeStyle = isWarm ? fxStage.gold : fxStage.color;
+          ctx.globalAlpha = fxStage.speedAlpha * (isWarm ? 0.42 : 0.36);
+          ctx.lineWidth = isWarm ? 2.6 : 2.2;
           ctx.beginPath();
-          ctx.moveTo(ca * r0, sa * r0);
-          ctx.lineTo(ca * r1, sa * r1);
+          for (let i = 0; i < fxStage.lines.length; i++) {
+            const L = fxStage.lines[i];
+            if (L.warm !== isWarm) continue;
+            const pulse = 0.45 + 0.55 * Math.sin(fxStage.t * L.speed * 4.5 + L.phase);
+            const r0 = maxD * (L.inner + (1 - pulse) * 0.08) * (1 - fxStage.implode * 0.85);
+            const r1 = maxD * (L.inner + L.len) * (1 - fxStage.implode * 0.6);
+            const a = L.ang + fxStage.t * 0.06;
+            const ca = Math.cos(a), sa = Math.sin(a);
+            ctx.moveTo(ca * r0, sa * r0);
+            ctx.lineTo(ca * r1, sa * r1);
+          }
           ctx.stroke();
         }
         ctx.restore();
@@ -472,7 +478,7 @@ export function createVFX({ get3D = () => null } = {}) {
       }
     }
 
-    // 4. Particles
+    // 4. Particles (tối ưu fast-path không save/restore cho hạt phát sáng tròn)
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.age += dt;
@@ -489,6 +495,15 @@ export function createVFX({ get3D = () => null } = {}) {
 
       const fade = k < 0.12 ? k / 0.12 : Math.pow(1 - (k - 0.12) / 0.88, 1.3);
       const a = Math.max(0, (p.alpha ?? 1) * fade);
+
+      // Fast-path cho hạt spark phát sáng (không cần save/translate/rotate/restore)
+      if (p.shape === 'spark' && p.glow) {
+        const gs = Math.max(0.8, p.size * (1 - 0.48 * k)) * 5.2;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = a;
+        ctx.drawImage(getGlowSprite(p.color), p.x - gs * 0.5, p.y - gs * 0.5, gs, gs);
+        continue;
+      }
 
       ctx.save();
       ctx.globalAlpha = a;
@@ -539,17 +554,14 @@ export function createVFX({ get3D = () => null } = {}) {
         ctx.stroke();
       } else {
         const r = Math.max(0.8, p.size * (1 - 0.48 * k));
-        if (p.glow) {
-          const gs = r * 5.2;
-          ctx.drawImage(getGlowSprite(p.color), -gs * 0.5, -gs * 0.5, gs, gs);
-        } else {
-          ctx.beginPath();
-          ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
 
     // 5. Execution Slashes (for Bankruptcy Cutscene)
     for (let i = slashes.length - 1; i >= 0; i--) {
@@ -742,8 +754,10 @@ export function createVFX({ get3D = () => null } = {}) {
       const g3d = get3D?.();
       if (g3d?.shakeCamera) {
         g3d.shakeCamera(Math.min(1, px / 22), durMs);
+        // Bản 3D đã rung trực tiếp camera WebGL — tuyệt đối không animate transform trên document.body gây repaint toàn bộ các lớp fixed!
+        return;
       }
-      const target = document.querySelector('#game:not(.hidden) .board-wrap') || document.body;
+      const target = document.querySelector('#game:not(.hidden) .board-wrap');
       if (!target || typeof target.animate !== 'function') return;
       const frames = [];
       const steps = 10;
@@ -766,7 +780,7 @@ export function createVFX({ get3D = () => null } = {}) {
       // Flying sparks along the cut diagonal
       const dx = Math.cos(angle), dy = Math.sin(angle);
       const span = Math.hypot(w, h) * 0.45;
-      for (let k = 0; k < 34; k++) {
+      for (let k = 0; k < 18; k++) {
         const s = rnd(-span, span);
         const px = cx + dx * s;
         const py = cy + dy * s;
@@ -929,7 +943,7 @@ export function createVFX({ get3D = () => null } = {}) {
       const bx = x ?? w * 0.5;
       beams.push({ x: bx, color, coreColor, width, dur, age: 0 });
       api.ring([bx, h * 0.52], { color: coreColor, maxR: Math.min(w, h) * 0.56, dur: 0.75, lineW: 9, count: 3 });
-      for (let k = 0; k < 44; k++) {
+      for (let k = 0; k < 22; k++) {
         const side = Math.random() < 0.5 ? -1 : 1;
         addParticle({
           shape: k % 3 === 0 ? 'diamond' : 'streak',
@@ -980,12 +994,13 @@ export function createVFX({ get3D = () => null } = {}) {
       bolts.push({ pts, branches, color, width, dur, age: 0 });
       wake();
     },
-    glassShatter([x, y], { color = '#ffd55e', color2 = '#ff385c', count = 48 } = {}) {
+    glassShatter([x, y], { color = '#ffd55e', color2 = '#ff385c', count = 32 } = {}) {
       if (!ensureCanvas()) return;
-      api.ring([x, y], { color: color2, maxR: 320, dur: 0.82, lineW: 10, count: 3 });
-      api.ring([x, y], { color, maxR: 220, dur: 0.62, lineW: 5, count: 2, dashed: true });
-      for (let k = 0; k < count; k++) {
-        const ang = (k / count) * Math.PI * 2 + rnd(-0.2, 0.2);
+      api.ring([x, y], { color: color2, maxR: 320, dur: 0.78, lineW: 10, count: 2 });
+      api.ring([x, y], { color, maxR: 220, dur: 0.58, lineW: 5, count: 1, dashed: true });
+      const n = Math.min(34, count);
+      for (let k = 0; k < n; k++) {
+        const ang = (k / n) * Math.PI * 2 + rnd(-0.2, 0.2);
         const spd = rnd(220, 780);
         addParticle({
           shape: k % 4 === 0 ? 'diamond' : 'shard',

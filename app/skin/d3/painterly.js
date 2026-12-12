@@ -324,7 +324,7 @@ export function createPainterlyPass(renderer) {
     return new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), opts);
   };
 
-  let curW = 0, curH = 0, curQuality = 2;
+  let curW = 0, curH = 0, curQuality = 2, cutsceneFast = false;
   let sceneRT = null, bloomA = null, bloomB = null;
   const zeroBloomTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
   zeroBloomTex.needsUpdate = true;
@@ -408,6 +408,18 @@ export function createPainterlyPass(renderer) {
       else aaVec.set(0.1, 0.2, 0, 0);
       if (curW > 1 && curH > 1) ensureSize(curW, curH, true);
     },
+    setCutsceneFast(on) {
+      cutsceneFast = !!on;
+      if (cutsceneFast) {
+        aaVec.set(0.1, 0.2, 0, 0);
+      } else if (curQuality >= 2) {
+        aaVec.copy(aaHigh);
+      } else if (curQuality === 1) {
+        aaVec.set(aaHigh.x, aaHigh.y, 0, msaaSamples >= 2 ? 0 : aaHigh.w * 0.7);
+      } else {
+        aaVec.set(0.1, 0.2, 0, 0);
+      }
+    },
     setMood({ desat = 0, crimson = 0, vignetteBoost = 0, exposureBoost = 0 } = {}) {
       moodTgt.set(desat, crimson, vignetteBoost, exposureBoost);
     },
@@ -435,8 +447,8 @@ export function createPainterlyPass(renderer) {
       renderer.clear();
       renderer.render(scene, camera);
 
-      // Pass 2a/2b: Separable Soft Bloom (bỏ qua hoàn toàn ở tier 0 Mượt 60 FPS -> tiết kiệm ~45% hậu kỳ GPU)
-      const doBloom = curQuality > 0 && bloomA && bloomB && state.bloom > 0.01;
+      // Pass 2a/2b: Separable Soft Bloom (bỏ qua ở tier 0 hoặc trong Cutscene vì Canvas VFX đã vẽ toàn bộ hào quang trên cùng -> tiết kiệm ~45% GPU!)
+      const doBloom = !cutsceneFast && curQuality > 0 && bloomA && bloomB && state.bloom > 0.01;
       if (doBloom) {
         const hw = bloomA.width;
         const hh = bloomA.height;

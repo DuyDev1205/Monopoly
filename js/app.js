@@ -2288,8 +2288,9 @@ function init() {
     else if (r?.code) joinRoom(r.code);
   }
   if (location.protocol === 'file:') $('#netHint').textContent = 'Mở qua web (GitHub Pages) để chơi online.';
-  // Chế độ xem trước nhanh cutscene Phá sản qua ?demo=bankrupt (hữu ích cho kiểm thử & trình diễn)
-  if (params.get('demo') === 'bankrupt') {
+  // Chế độ xem trước nhanh (?demo=bankrupt hoặc ?demo=houses cho kiểm thử & trình diễn)
+  const demoMode = params.get('demo');
+  if (demoMode === 'bankrupt' || demoMode === 'houses') {
     history.replaceState(null, '', location.pathname);
     setTimeout(() => {
       const players = setup.map((p, i) => ({ name: p.name.trim() || `Người ${i + 1}`, bot: p.bot, char: p.char }));
@@ -2297,11 +2298,27 @@ function init() {
       festIntro = false;
       setTimeout(() => {
         if (!S) return;
-        S.own[1] = { o: 1, lvl: 2 };
-        S.own[3] = { o: 1, lvl: 3 };
-        S.own[31] = { o: 0, lvl: 4 };
-        render();
-        setTimeout(() => window.__previewBankruptCutscene?.(1, 0), 750);
+        if (demoMode === 'houses') {
+          // Đặt công trình đủ 4 màu người chơi (Đỏ, Xanh dương, Xanh lá, Vàng) gồm nhà cấp 1..3, Khách sạn cấp 4 & Resort
+          S.own[1] = { o: 0, lvl: 1 };
+          S.own[3] = { o: 0, lvl: 4 };
+          S.own[5] = { o: 0, lvl: 0 }; // resort
+          S.own[9] = { o: 1, lvl: 2 };
+          S.own[11] = { o: 1, lvl: 4 };
+          S.own[13] = { o: 1, lvl: 0 }; // resort
+          S.own[17] = { o: 2, lvl: 3 };
+          S.own[19] = { o: 2, lvl: 4 };
+          S.own[25] = { o: 3, lvl: 2 };
+          S.own[29] = { o: 3, lvl: 3 };
+          S.own[31] = { o: 3, lvl: 4 };
+          render();
+        } else {
+          S.own[1] = { o: 1, lvl: 2 };
+          S.own[3] = { o: 1, lvl: 3 };
+          S.own[31] = { o: 0, lvl: 4 };
+          render();
+          setTimeout(() => window.__previewBankruptCutscene?.(1, 0), 750);
+        }
       }, 750);
     }, 450);
   }

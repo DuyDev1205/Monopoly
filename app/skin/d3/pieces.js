@@ -2198,14 +2198,14 @@ function styleBuildingMesh(root, color, Tm = activeTheme) {
       const selfLit = n === 'Mat_Window_Warm' || (n.includes('Mat_Window') && !n.includes('Frame')) || n.includes('Glow') || n === 'Mat_Gold_Brass';
       if (!selfLit) isSelfLitOrFineTrim = false;
 
-      // 1. Giữ trọn nhận diện màu người sở hữu (rực nhẹ hơn trong không gian cosmos)
+      // 1. Giữ trọn nhận diện màu người sở hữu thật nổi bật ở mọi chủ đề
       if (n === 'Mat_Player' || n.includes('Player')) {
-        mt.color.set(mixHex(ownerCol, '#120c18', 0.06));
+        mt.color.set(ownerCol);
         mt.emissive = col(ownerCol);
-        mt.emissiveIntensity = pal.isSpace ? 0.26 : 0.12;
-        mt.roughness = 0.42;
+        mt.emissiveIntensity = pal.isSpace ? 0.38 : (pal.isLight ? 0.22 : 0.30);
+        mt.roughness = 0.36;
         mt.metalness = pal.isSpace ? 0.24 : 0.14;
-        setMatRim(mt, 0.28);
+        setMatRim(mt, 0.36);
         return;
       }
 
@@ -2231,31 +2231,31 @@ function styleBuildingMesh(root, color, Tm = activeTheme) {
         return;
       }
 
-      // 4. Mái ngói / mái tháp hoàng gia đổi màu rõ rệt theo chủ đề (bề mặt mịn không răng cưa)
+      // 4. Mái ngói / mái tháp hoàng gia mang ĐẬM MÀU NHÂN VẬT CHỦ ĐẤT để nhìn phát nhận ra ngay chủ sở hữu!
       if (n.startsWith('Mat_Roof') || n.includes('Roof')) {
-        let rc = pal.roof;
-        if (n === 'Mat_Roof_DeepClay') rc = mixHex(pal.roof, pal.accent, 0.26);
-        else if (n === 'Mat_Roof_Thatch') rc = mixHex(pal.roof, pal.gold, 0.34);
-        else if (n === 'Mat_Roof_Corrug') rc = mixHex(pal.roof, pal.accent, 0.45);
+        let rc = mixHex(ownerCol, pal.isLight ? '#ffffff' : '#120c18', 0.08);
+        if (n === 'Mat_Roof_DeepClay') rc = mixHex(ownerCol, '#0a0714', 0.24);
+        else if (n === 'Mat_Roof_Thatch') rc = mixHex(ownerCol, '#ffe29c', 0.18);
+        else if (n === 'Mat_Roof_Corrug') rc = mixHex(ownerCol, '#e8f4ff', 0.14);
         mt.color.set(rc);
-        mt.metalness = pal.isSpace ? 0.26 : (pal.id === 'ocean' ? 0.16 : 0.08);
-        mt.roughness = pal.isSpace ? 0.38 : (pal.id === 'wood' ? 0.44 : 0.52);
-        mt.emissive = pal.isSpace ? col(pal.accent) : col('#000000');
-        mt.emissiveIntensity = pal.isSpace ? 0.20 : 0;
-        setMatRim(mt, 0.30);
+        mt.metalness = pal.isSpace ? 0.24 : 0.10;
+        mt.roughness = pal.isSpace ? 0.36 : 0.44;
+        mt.emissive = col(ownerCol);
+        mt.emissiveIntensity = pal.isSpace ? 0.26 : (pal.isLight ? 0.08 : 0.18);
+        setMatRim(mt, 0.38);
         return;
       }
 
-      // 5. Tường công trình & bệ đá
+      // 5. Tường công trình & bệ đá (giữ tương phản ấm sáng với mái màu nhân vật)
       if (n.startsWith('Mat_Wall') || n.includes('Wall')) {
         let wc = pal.stone;
-        if (n === 'Mat_Wall_Ivory') wc = mixHex(pal.stone, '#ffffff', pal.isLight ? 0.05 : (pal.isSpace ? 0.08 : 0.16));
-        else if (n === 'Mat_Wall_Butter') wc = mixHex(pal.stone, pal.gold, 0.22);
-        else if (n === 'Mat_Wall_HoiAn') wc = mixHex(pal.stone, pal.accent, 0.28);
-        else if (n === 'Mat_Wall_Pastel') wc = mixHex(pal.stone, pal.accent, 0.22);
-        else if (n === 'Mat_Wall_Sand') wc = mixHex(pal.stone, pal.gold, 0.16);
+        if (n === 'Mat_Wall_Ivory') wc = mixHex(pal.stone, '#ffffff', pal.isLight ? 0.08 : (pal.isSpace ? 0.14 : 0.22));
+        else if (n === 'Mat_Wall_Butter') wc = mixHex(pal.stone, pal.gold, 0.24);
+        else if (n === 'Mat_Wall_HoiAn') wc = mixHex(pal.stone, pal.gold, 0.26);
+        else if (n === 'Mat_Wall_Pastel') wc = mixHex(pal.stone, '#ffffff', 0.18);
+        else if (n === 'Mat_Wall_Sand') wc = mixHex(pal.stone, pal.gold, 0.18);
         mt.color.set(wc);
-        mt.metalness = pal.isSpace ? 0.24 : 0.05;
+        mt.metalness = pal.isSpace ? 0.22 : 0.05;
         mt.roughness = pal.isSpace ? 0.44 : 0.62;
         mt.emissive = pal.isSpace ? col('#131b45') : col('#000000');
         mt.emissiveIntensity = pal.isSpace ? 0.14 : 0;
@@ -2264,22 +2264,22 @@ function styleBuildingMesh(root, color, Tm = activeTheme) {
       }
 
       if (n === 'Mat_Stone_Plinth' || n.includes('Stone')) {
-        mt.color.set(mixHex(pal.wood, pal.stone, 0.34));
-        mt.metalness = pal.isSpace ? 0.24 : 0.08;
-        mt.roughness = pal.isSpace ? 0.44 : 0.58;
-        mt.emissive = col('#000000');
-        mt.emissiveIntensity = 0;
-        setMatRim(mt, 0.18);
+        mt.color.set(mixHex(pal.wood, ownerCol, 0.24));
+        mt.metalness = pal.isSpace ? 0.24 : 0.10;
+        mt.roughness = pal.isSpace ? 0.44 : 0.56;
+        mt.emissive = col(ownerCol);
+        mt.emissiveIntensity = pal.isLight ? 0.04 : 0.08;
+        setMatRim(mt, 0.20);
         return;
       }
 
       if (n === 'Mat_Brick_Court' || n === 'Mat_Terracotta') {
-        mt.color.set(n === 'Mat_Terracotta' ? mixHex(pal.roof, pal.accent, 0.42) : mixHex(pal.roof, pal.wood, 0.36));
-        mt.metalness = pal.isSpace ? 0.20 : 0.06;
-        mt.roughness = pal.isSpace ? 0.46 : 0.60;
-        mt.emissive = col('#000000');
-        mt.emissiveIntensity = 0;
-        setMatRim(mt, 0.18);
+        mt.color.set(mixHex(ownerCol, pal.wood, n === 'Mat_Terracotta' ? 0.22 : 0.34));
+        mt.metalness = pal.isSpace ? 0.20 : 0.08;
+        mt.roughness = pal.isSpace ? 0.44 : 0.54;
+        mt.emissive = col(ownerCol);
+        mt.emissiveIntensity = pal.isLight ? 0.05 : 0.11;
+        setMatRim(mt, 0.22);
         return;
       }
 
@@ -2342,34 +2342,97 @@ export function setPiecesTheme(Tm) {
   });
 }
 
+let _ownerTrimGeos = null;
+function getOwnerTrimGeos() {
+  if (!_ownerTrimGeos) {
+    const s = 0.88, t = 0.062, h = 0.036;
+    _ownerTrimGeos = {
+      barX: new THREE.BoxGeometry(s + t, h, t),
+      barZ: new THREE.BoxGeometry(t, h, s - t),
+      pole: new THREE.CylinderGeometry(0.011, 0.015, 1, 12),
+      knob: new THREE.OctahedronGeometry(0.028, 0),
+      flag: (() => {
+        const sh = new THREE.Shape();
+        sh.moveTo(0, 0);
+        sh.lineTo(0.26, -0.068);
+        sh.lineTo(0, -0.155);
+        sh.closePath();
+        return new THREE.ShapeGeometry(sh);
+      })(),
+    };
+  }
+  return _ownerTrimGeos;
+}
+
+// Viền bệ phát sáng theo màu chủ đất đặt ôm chân mọi công trình (Nhà 1..3, Khách sạn, Resort)
+function ownerBaseTrim(color) {
+  const g = new THREE.Group();
+  const geos = getOwnerTrimGeos();
+  const half = 0.44;
+  const mat = wlop(color, {
+    roughness: 0.34,
+    metalness: 0.22,
+    emissive: col(color),
+    emissiveIntensity: 0.42,
+    rim: 0.45,
+  });
+  const n = new THREE.Mesh(geos.barX, mat); n.position.set(0, 0.022, -half);
+  const s = new THREE.Mesh(geos.barX, mat); s.position.set(0, 0.022, half);
+  const w = new THREE.Mesh(geos.barZ, mat); w.position.set(-half, 0.022, 0);
+  const e = new THREE.Mesh(geos.barZ, mat); e.position.set(half, 0.022, 0);
+  g.add(n, s, w, e);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return g;
+}
+
 async function houseModel(type, lvl, style, color) {
   const g = new THREE.Group();
-  if (type !== 'resort' && lvl === 0) { g.add(ownerFlag(color)); return g; }
+  if (type !== 'resort' && lvl === 0) {
+    g.add(ownerBaseTrim(color));
+    g.add(ownerFlag(color, 0.56));
+    return g;
+  }
   const list = type === 'resort' ? BUILD.resort : BUILD[Math.min(4, lvl)];
   const name = list[((style ?? 0) % list.length + list.length) % list.length];
   const gl = await glb(`skin/models3/houses/${name}.glb`);
-  if (!gl) { g.add(ownerFlag(color)); return g; }
+  if (!gl) {
+    g.add(ownerBaseTrim(color));
+    g.add(ownerFlag(color, 0.56));
+    return g;
+  }
   const m = gl.scene.clone(true);
   toWlop(m, {
-    tint: { ...BUILD_PAL, Mat_Player: mixHex(color, '#120c18', 0.08) },
+    tint: { ...BUILD_PAL, Mat_Player: color },
     rim: 0.28, rimPow: 3.4, shadow: 0.26,
     metalNames: ['Gold', 'Brass'], clearcoatNames: ['Glass', 'Water'],
   });
   styleBuildingMesh(m, color, activeTheme);
   m.scale.setScalar(BUILD_SC);
   g.add(m);
+  g.add(ownerBaseTrim(color));
   const sh = contactShadow(1.04, 1.04, 0.9); sh.position.y = 0.004; g.add(sh);
-  if (type !== 'resort' && lvl < 4) { const f = ownerFlag(color, 0.64); f.position.set(0.36, 0, -0.24); g.add(f); }
+  // Cắm cờ chủ sở hữu nổi bật trên TẤT CẢ các công trình (gồm cả Khách sạn cấp 4 & Resort)
+  const fh = type !== 'resort' && lvl >= 4 ? 0.92 : 0.72;
+  const f = ownerFlag(color, fh);
+  f.position.set(0.38, 0, 0.26);
+  g.add(f);
   return g;
 }
 
-function ownerFlag(color, h = 0.44) {
+function ownerFlag(color, h = 0.54) {
   const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.013, h, 20), wlop('#2d1f18', { metalness: 0.40, roughness: 0.46, rim: 0.22 })); pole.position.y = h / 2; g.add(pole);
-  const knob = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 1), wlop('#ecc054', { metalness: 0.84, roughness: 0.32, rim: 0.28 })); knob.position.y = h + 0.015; g.add(knob);
-  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.2, -0.055); s.lineTo(0, -0.125); s.closePath();
-  const f = new THREE.Mesh(new THREE.ShapeGeometry(s), wlop(color, { side: THREE.DoubleSide, roughness: 0.46, emissive: col(color), emissiveIntensity: 0.12, rim: 0.30 }));
-  f.position.set(0.01, h - 0.01, 0); f.userData.wave = true; g.add(f);
+  const geos = getOwnerTrimGeos();
+  const pole = new THREE.Mesh(geos.pole, wlop('#3b2618', { metalness: 0.45, roughness: 0.42, rim: 0.22 }));
+  pole.scale.set(1, h, 1);
+  pole.position.y = h / 2;
+  g.add(pole);
+  const knob = new THREE.Mesh(geos.knob, wlop('#ffd86b', { metalness: 0.86, roughness: 0.28, rim: 0.32 }));
+  knob.position.y = h + 0.018;
+  g.add(knob);
+  const f = new THREE.Mesh(geos.flag, wlop(color, { side: THREE.DoubleSide, roughness: 0.36, emissive: col(color), emissiveIntensity: 0.34, rim: 0.42 }));
+  f.position.set(0.012, h - 0.012, 0);
+  f.userData.wave = true;
+  g.add(f);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   return g;
 }

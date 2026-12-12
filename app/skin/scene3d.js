@@ -155,12 +155,15 @@ export function focusCutscene(pid, { dist = 3.3, el = 0.27 } = {}) {
   const tk = P.tokens?.[pid];
   const wy = tk?.model?.wrap?.rotation?.y ?? (HERO.az + orbit.az);
   cutsceneCam.azOff = wy - HERO.az - 0.16;
+  painterly?.setCutsceneFast?.(true);
   setMood({ desat: 0.62, crimson: 0.45, vignetteBoost: 0.42, exposureBoost: -0.06 });
 }
 export function releaseCutscene() {
   cutsceneCam.active = false;
   ctx.cutsceneActive = false;
   cutsceneCam.pid = -1;
+  painterly?.setCutsceneFast?.(false);
+  if (renderer) renderer.shadowMap.needsUpdate = true;
   setMood(null);
 }
 
@@ -797,13 +800,15 @@ function syncRimDir() {
 }
 function render() {
   syncRimDir();
-  // Cập nhật Shadow Map thông minh (chỉ render lại mỗi frame khi đang có hành động ở tier Cao; 30Hz/20Hz khi nhàn rỗi -> giảm 50-66% tải GPU bóng đổ!)
-  const animating = ctx.anims.size > 0 || cutsceneCam.active || P.tokens?.some?.((tk) => tk.from);
-  const shStride = perfTier >= 2 ? (animating ? 1 : 2) : (perfTier === 1 ? 2 : 3);
-  if (shadowFrame === 0 || (shadowFrame % shStride) === 0) {
-    renderer.shadowMap.needsUpdate = true;
+  // Trong Cutscene đóng băng ShadowMap (nền tối & bị phủ vignette, tiết kiệm ~25% GPU); bình thường cập nhật thông minh 20-60Hz
+  if (!cutsceneCam.active) {
+    const animating = ctx.anims.size > 0 || P.tokens?.some?.((tk) => tk.from);
+    const shStride = perfTier >= 2 ? (animating ? 1 : 2) : (perfTier === 1 ? 2 : 3);
+    if (shadowFrame === 0 || (shadowFrame % shStride) === 0) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    shadowFrame++;
   }
-  shadowFrame++;
   if (painterly) painterly.render(scene, camera);
   else renderer.render(scene, camera);
 }
@@ -849,8 +854,11 @@ function loop() {
   }
   const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
   placeCamera(t, dt);
-  updateBackdrop(t, dt, backdropView());
-  B.updateBoard(t, dt, now);
+  // Khi đang chạy Cutscene phóng cận nhân vật, tạm nghỉ hoạt ảnh hậu cảnh xa (chim, thuyền, sóng nước, hoa đăng) để dồn 100% GPU cho 60 FPS!
+  if (!cutsceneCam.active) {
+    updateBackdrop(t, dt, backdropView());
+    B.updateBoard(t, dt, now);
+  }
   P.updatePieces(t, dt, now);
   for (const f of ctx.anims) if (f(t, dt) === false) ctx.anims.delete(f);
   render();

@@ -1918,11 +1918,10 @@ body.cs-active #td-insp-bar {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  box-shadow:
-    inset 0 0 110px rgba(255, 36, 78, 0.48),
-    inset 0 0 38px rgba(255, 213, 94, 0.22);
+  background: radial-gradient(70% 62% at 50% 50%, transparent 48%, rgba(255, 34, 78, 0.42) 86%, rgba(255, 42, 85, 0.68) 100%);
   opacity: 0;
-  transition: opacity 0.32s ease;
+  will-change: opacity;
+  transition: opacity 0.3s ease;
 }
 .cs-layer.cs-p1 .cs-energy-vignette {
   opacity: 0.78;
@@ -1930,13 +1929,10 @@ body.cs-active #td-insp-bar {
 }
 .cs-layer.cs-p2 .cs-energy-vignette {
   opacity: 1;
-  box-shadow:
-    inset 0 0 150px rgba(255, 34, 78, 0.72),
-    inset 0 0 56px rgba(255, 213, 94, 0.36);
 }
 @keyframes csVignettePulse {
-  0%, 100% { filter: brightness(0.92); }
-  50% { filter: brightness(1.32); }
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
 }
 
 .cs-scanlines {
@@ -2100,9 +2096,11 @@ body.cs-active #td-insp-bar {
       rgba(255, 238, 170, 0.14) 44px 52px,
       transparent 52px 118px,
       rgba(255, 46, 88, 0.22) 118px 134px);
+  will-change: transform;
   animation: csStreakRun 0.55s linear infinite;
   pointer-events: none;
 }
+.cs-layer.cs-p2 .cs-cutin-streak { animation: none; }
 @keyframes csStreakRun {
   from { transform: translateX(-140px); }
   to   { transform: translateX(140px); }
@@ -2259,7 +2257,8 @@ body.cs-active #td-insp-bar {
 }
 .cs-lock-r1 {
   border: 2.5px dashed rgba(255, 56, 92, 0.88);
-  box-shadow: 0 0 28px rgba(255, 46, 88, 0.45), inset 0 0 24px rgba(255, 46, 88, 0.22);
+  box-shadow: 0 0 24px rgba(255, 46, 88, 0.42);
+  will-change: transform;
   animation: csSpinCW 4.2s linear infinite;
 }
 .cs-lock-r2 {
@@ -2267,9 +2266,12 @@ body.cs-active #td-insp-bar {
   border: 2px solid transparent;
   border-top-color: #ffd55e;
   border-bottom-color: #ffd55e;
-  box-shadow: 0 0 22px rgba(255, 213, 94, 0.55);
+  box-shadow: 0 0 18px rgba(255, 213, 94, 0.5);
+  will-change: transform;
   animation: csSpinCCW 2.6s linear infinite;
 }
+.cs-layer.cs-p3 .cs-lock-r1,
+.cs-layer.cs-p3 .cs-lock-r2 { animation: none; }
 .cs-lock-cross {
   border-radius: 0;
 }
@@ -2414,9 +2416,9 @@ body.cs-active #td-insp-bar {
   100% { transform: translate(0, 0) scale(1); }
 }
 @keyframes csPortraitShatter {
-  0%   { transform: scale(1.06); opacity: 1; filter: brightness(2.4) contrast(1.6); }
-  28%  { transform: scale(1.18) rotate(-4deg); opacity: 0.96; filter: grayscale(0.85) contrast(1.4); }
-  100% { transform: scale(1.42) rotate(7deg); opacity: 0; filter: grayscale(1) blur(8px); }
+  0%   { transform: scale(1.06); opacity: 1; }
+  28%  { transform: scale(1.18) rotate(-4deg); opacity: 0.92; }
+  100% { transform: scale(1.42) rotate(7deg); opacity: 0; }
 }
 
 .cs-crack-svg {
@@ -2490,7 +2492,8 @@ body.cs-active #td-insp-bar {
   padding: 68px 16px 78px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.24s ease, transform 0.36s cubic-bezier(.55, 0, .85, .35), filter 0.36s ease;
+  will-change: transform, opacity;
+  transition: opacity 0.24s ease, transform 0.36s cubic-bezier(.55, 0, .85, .35);
 }
 .cs-layer.cs-p3 .cs-finale-stage {
   opacity: 1;
@@ -2499,7 +2502,6 @@ body.cs-active #td-insp-bar {
 .cs-layer.cs-p4 .cs-finale-stage {
   opacity: 0;
   transform: scale(0.72);
-  filter: blur(8px);
 }
 
 .cs-title-block {
@@ -2535,6 +2537,8 @@ body.cs-active #td-insp-bar {
   justify-content: center;
   perspective: 950px;
   padding: 6px 26px;
+  /* 1 lớp drop-shadow tĩnh duy nhất cho cả cụm chữ (không animate filter mỗi frame -> mượt tuyệt đối 60 FPS!) */
+  filter: drop-shadow(0 6px 18px rgba(255, 36, 80, 0.78));
 }
 .cs-ch {
   display: inline-block;
@@ -2546,9 +2550,6 @@ body.cs-active #td-insp-bar {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter:
-    drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
-    drop-shadow(0 0 26px rgba(255, 42, 85, 0.85));
   opacity: 0;
   transform: translate3d(0, -48px, 260px) scale(2.45) rotateX(-36deg);
   will-change: transform, opacity;
@@ -2558,27 +2559,13 @@ body.cs-active #td-insp-bar {
   width: clamp(16px, 2.8vw, 38px);
 }
 .cs-layer.cs-p3 .cs-ch {
-  animation:
-    csLetterSlam 0.44s cubic-bezier(.16, .95, .28, 1.12) calc(var(--ci, 0) * 54ms) forwards,
-    csLetterGlow 2.1s ease-in-out calc(0.62s + var(--ci, 0) * 54ms) infinite;
+  animation: csLetterSlam 0.44s cubic-bezier(.16, .95, .28, 1.12) calc(var(--ci, 0) * 54ms) forwards;
 }
 @keyframes csLetterSlam {
   0%   { opacity: 0; transform: translate3d(0, -56px, 280px) scale(2.5) rotateX(-40deg); }
   58%  { opacity: 1; transform: translate3d(0, 6px, 0) scale(0.92) rotateX(6deg); }
   82%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.04) rotateX(-2deg); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotateX(0deg); }
-}
-@keyframes csLetterGlow {
-  0%, 100% {
-    filter:
-      drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
-      drop-shadow(0 0 24px rgba(255, 42, 85, 0.82));
-  }
-  50% {
-    filter:
-      drop-shadow(0 6px 0 rgba(56, 4, 18, 0.96))
-      drop-shadow(0 0 42px rgba(255, 213, 94, 0.92));
-  }
 }
 
 /* Vết chém năng lượng sáng rực cắt ngang chữ PHÁ SẢN */
@@ -2637,13 +2624,12 @@ body.cs-active #td-insp-bar {
   border-radius: 18px;
   min-width: clamp(238px, 31vw, 336px);
   max-width: min(390px, 90vw);
-  background: linear-gradient(155deg, rgba(19, 18, 40, 0.92), rgba(7, 7, 19, 0.96));
+  background: linear-gradient(155deg, rgba(19, 18, 40, 0.95), rgba(7, 7, 19, 0.98));
   border: 1.5px solid color-mix(in srgb, var(--pcol, #ffd55e) 58%, rgba(255, 232, 180, 0.32));
   box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.8),
-    0 0 30px color-mix(in srgb, var(--pcol, #ffd55e) 24%, transparent),
+    0 16px 38px rgba(0, 0, 0, 0.78),
+    0 0 24px color-mix(in srgb, var(--pcol, #ffd55e) 22%, transparent),
     inset 0 1px 0 rgba(255, 244, 214, 0.22);
-  backdrop-filter: blur(16px);
   opacity: 0;
 }
 .cs-mini-killer {
