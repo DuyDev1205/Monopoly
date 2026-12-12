@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 export { THREE };
+export const SKIN_BASE = (typeof document !== 'undefined' && document.documentElement?.dataset?.skinBase) || 'skin/';
 
 const gltfLoader = new GLTFLoader();
 const glbCache = new Map();
@@ -107,7 +108,7 @@ export function loadImg(src) {
   if (!imgCache.has(src)) imgCache.set(src, new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }));
   return imgCache.get(src);
 }
-export async function loadFonts(base = 'skin/fonts/') {
+export async function loadFonts(base = `${SKIN_BASE}fonts/`) {
   const faces = [['Be Vietnam Pro', 'BeVietnamPro-Medium.ttf', '500'], ['Be Vietnam Pro', 'BeVietnamPro-Bold.ttf', '700'],
     ['Be Vietnam Pro', 'BeVietnamPro-ExtraBold.ttf', '800'], ['Be Vietnam Pro', 'BeVietnamPro-Black.ttf', '900']];
   await Promise.all(faces.map(async ([fam, file, weight]) => {

@@ -1,7 +1,7 @@
 // Phông nền tranh sơn dầu WLOP, Thế giới Hồ Huyền Quang 3D (midnight, sakura, wood, ocean) & Tinh Không Vũ Trụ 3D (cosmos):
 // 4 quần thể kiến trúc & thuyền cổ Blender GLB độc bản, vòng sóng rẽ nước, đàn chim 3D vỗ cánh, kỳ quan chuyển động từng chủ đề,
 // thế giới vũ trụ 3D không đáy (tinh tú 860 sao, 4 chòm sao phát sáng, 3 hành tinh có vành đai & vệ tinh, tiểu hành tinh pha lê, sao chổi).
-import { THREE, ctx, canvas, texOf, wlop, toWlop, flat, glowTex, seeded, col, mixHex } from './core.js';
+import { THREE, ctx, canvas, texOf, wlop, toWlop, flat, glowTex, seeded, col, mixHex, SKIN_BASE } from './core.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -107,7 +107,7 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 const gltfLoader = new GLTFLoader();
 const glbCache = new Map();
 function loadEnvGlb(file) {
-  const path = `skin/models3/env/${file}`;
+  const path = `${SKIN_BASE}models3/env/${file}`;
   if (!glbCache.has(path)) {
     glbCache.set(path, gltfLoader.loadAsync(path).catch((e) => { console.warn('Không nạp được', path, e); return null; }));
   }
@@ -138,7 +138,7 @@ function noise() {
 function bgArt(theme) {
   const k = `bg_${theme}`;
   if (!texCache[k]) {
-    const t = texLoader.load(`skin/art/${k}.webp`);
+    const t = texLoader.load(`${SKIN_BASE}art/${k}.webp`);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.MirroredRepeatWrapping;
     t.wrapT = theme === 'cosmos' ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;

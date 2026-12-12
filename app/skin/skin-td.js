@@ -3,10 +3,11 @@ const FLAGSHIP_CHARS = [
   'Chủ Tịch', 'Nữ Tổng Tài', 'Ông Hoàng', 'Tiểu Thư',
   'Phi Hành Gia', 'Nữ Hoàng Tinh Vân', 'Chiến Binh Ngân Hà', 'Khách Vũ Trụ',
 ];
-globalThis.__charImg = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => `skin/chars/c${k}.webp`);
-globalThis.__charBust = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => `skin/chars/av${k}.webp`);
-import { CHARACTERS } from '../js/characters.js';
-import { mapMeta, normMap } from '../js/data.js';
+const SKIN = (typeof document !== 'undefined' && document.documentElement?.dataset?.skinBase) || 'skin/';
+globalThis.__charImg = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => `${SKIN}chars/c${k}.webp`);
+globalThis.__charBust = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => `${SKIN}chars/av${k}.webp`);
+import { CHARACTERS } from '@game/characters.js';
+import { mapMeta, normMap } from '@game/data.js';
 
 // ---------- Đồng bộ nhãn giao diện theo Bản đồ phòng chơi (tách biệt với Theme cá nhân) ----------
 let lastNonCosmosTheme = 'midnight';
@@ -131,7 +132,7 @@ function setTheme(key, announce = false, fromAutoMap = false) {
   try { localStorage.setItem('ctp_td_theme', JSON.stringify(k)); } catch {}
   document.querySelectorAll('.td-sw, .td-mpill').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   const heroImg = $('.td-hero-img');
-  if (heroImg) heroImg.style.backgroundImage = `url("skin/art/bg_${k}.webp")`;
+  if (heroImg) heroImg.style.backgroundImage = `url("${SKIN}art/bg_${k}.webp")`;
   const tb = $('.td-theme');
   if (tb) {
     const T = themeObj(k);
@@ -155,7 +156,7 @@ const swatches = () => {
   const box = el('div', 'td-themes', '<div class="td-label">Bối cảnh & Sân đấu 3D</div><div class="td-sws"></div>');
   const row = $('.td-sws', box);
   TD_THEMES.forEach((t) => {
-    const b = el('button', 'td-sw', `<span class="td-sw-prev" style="--bd:${t.board}"><img src="skin/art/thumb_${t.key}.webp" alt="${t.name}" draggable="false"><span class="td-sw-glow" style="--c:${t.a}"></span></span><small>${t.name}</small>`);
+    const b = el('button', 'td-sw', `<span class="td-sw-prev" style="--bd:${t.board}"><img src="${SKIN}art/thumb_${t.key}.webp" alt="${t.name}" draggable="false"><span class="td-sw-glow" style="--c:${t.a}"></span></span><small>${t.name}</small>`);
     b.dataset.k = t.key; b.type = 'button'; b.title = t.name;
     b.addEventListener('click', () => { globalThis.__tdSfx?.uiSelect?.(); setTheme(t.key); });
     row.appendChild(b);
@@ -170,7 +171,7 @@ function dicePicker() {
   const row = $('.td-dsw', box);
   let cur = 'classic'; try { cur = JSON.parse(localStorage.getItem('ctp_dice')) || 'classic'; } catch {}
   DICE.forEach(([k, n]) => {
-    const b = el('button', 'td-die' + (k === cur ? ' on' : ''), `<img src="skin/dice/${k}.webp" alt="" draggable="false"><small>${n}</small>`);
+    const b = el('button', 'td-die' + (k === cur ? ' on' : ''), `<img src="${SKIN}dice/${k}.webp" alt="" draggable="false"><small>${n}</small>`);
     b.type = 'button'; b.title = n;
     b.addEventListener('click', () => {
       globalThis.__tdSfx?.uiSelect?.();

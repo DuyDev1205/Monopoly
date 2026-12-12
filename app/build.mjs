@@ -20,18 +20,15 @@ cpSync(join(here, 'skin'), join(dist, 'skin'), { recursive: true });
 
 let html = readFileSync(join(root, 'index.html'), 'utf8');
 const must = (cond, what) => { if (!cond) throw new Error('build.mjs: không tìm thấy ' + what + ' trong index.html'); };
-must(html.includes('<html lang="vi">'), '<html lang="vi">');
-must(html.includes('<link rel="stylesheet" href="css/style.css">'), 'css/style.css');
-must(html.includes('<script type="module" src="js/app.js"></script>'), 'js/app.js');
-const theme = '<script>try{document.documentElement.dataset.td=JSON.parse(localStorage.getItem("ctp_td_theme"))||"midnight"}catch(e){document.documentElement.dataset.td="midnight"}</script>';
+must(html.includes('css/style.css'), 'css/style.css');
+must(html.includes('js/app.js'), 'js/app.js');
 html = html
-  .replace('<html lang="vi">', `<html lang="vi" data-skin="td" data-version="${pkg.version}">`)
-  // app chạy offline: bỏ font Google, dùng font hệ thống (Segoe UI / SF Pro) như TDCaro
-  .replace(/<link rel="preconnect"[^>]*>\n?/g, '')
-  .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\n?/, '')
-  .replace('<link rel="stylesheet" href="css/style.css">', `<link rel="stylesheet" href="css/style.css">\n<link rel="stylesheet" href="skin/skin-td.css">\n${theme}`)
-  .replace('<script type="module" src="js/app.js"></script>',
-    `<script type="importmap">${JSON.stringify({ imports: { three: './skin/vendor/three/three.module.js', 'three/addons/': './skin/vendor/three/addons/' } })}</script>\n` +
-    '<script type="module" src="skin/skin-td.js"></script>\n<script type="module" src="js/app.js"></script>');
+  .replace(/data-version="[^"]*"/, `data-version="${pkg.version}"`)
+  .replace(/data-skin-base="[^"]*"/, 'data-skin-base="skin/"')
+  // app chạy offline: bỏ font Google, dùng font local đóng gói sẵn trong skin/fonts
+  .replace(/<link rel="preconnect"[^>]*>\r?\n?/g, '')
+  .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\r?\n?/, '')
+  .replaceAll('./app/skin/', './skin/')
+  .replaceAll('app/skin/', 'skin/');
 writeFileSync(join(dist, 'index.html'), html);
 console.log(`app/dist sẵn sàng (v${pkg.version})`);

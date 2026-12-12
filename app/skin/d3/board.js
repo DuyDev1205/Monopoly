@@ -3,7 +3,7 @@
 // 32 ô đất chống lóa sắc nét, 4 tượng đài góc & 4 trụ đèn lồng Blender GLB đồng bộ theo 5 giao diện + vòng trọng lực vũ trụ.
 import {
   THREE, ctx, CORNER, GAP, TH, W, TILE, tp, faceNear, canvas, texOf, rr, FONT, fitText, lines, loadImg,
-  wlop, flat, toWlop, contactShadow, glowTex, mixHex, seeded, ease, col,
+  wlop, flat, toWlop, contactShadow, glowTex, mixHex, seeded, ease, col, SKIN_BASE,
 } from './core.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -94,7 +94,7 @@ function ensureBoardFonts() {
           try {
             const loaded = await document.fonts.load(`${w} 32px "Be Vietnam Pro"`);
             if (!loaded || !loaded.length) {
-              const f = new FontFace('Be Vietnam Pro', `url(skin/fonts/${file})`, { weight: w });
+              const f = new FontFace('Be Vietnam Pro', `url(${SKIN_BASE}fonts/${file})`, { weight: w });
               await f.load();
               document.fonts.add(f);
             }
@@ -117,7 +117,7 @@ const glbCache = new Map();
 const glbReady = new Map();
 
 function loadEnvGlb(file) {
-  const path = `skin/models3/env/${file}`;
+  const path = `${SKIN_BASE}models3/env/${file}`;
   if (!glbCache.has(path)) {
     glbCache.set(
       path,
@@ -128,7 +128,7 @@ function loadEnvGlb(file) {
 }
 
 function getEnvGlbSync(file) {
-  return glbReady.get(`skin/models3/env/${file}`) || null;
+  return glbReady.get(`${SKIN_BASE}models3/env/${file}`) || null;
 }
 
 function envTintMap(Tm) {
@@ -1513,7 +1513,7 @@ function buildCourt() {
   ctx.groups.board.add(court);
 
   if (!cachedIm) {
-    loadImg(`skin/art/court_${key}.webp`).then(async (im) => {
+    loadImg(`${SKIN_BASE}art/court_${key}.webp`).then(async (im) => {
       if (gen !== courtGen || !court) return;
       if (im) {
         try { if (typeof im.decode === 'function') await im.decode(); } catch {}

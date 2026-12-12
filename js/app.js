@@ -144,9 +144,10 @@ function applyActiveMap(mapKey, { autoTheme = false } = {}) {
   G?.setBoardMap?.(activeMap, makeTileLabels());
   window.__tdSyncMap?.(activeMap, { autoTheme });
 }
+const SKIN_BASE = document.documentElement.dataset.skinBase || 'skin/';
 async function initGL() {
   try {
-    const mod = await import('../skin/scene3d.js');   // chỉ có trong bản app (app/skin): Three.js 3D + mô hình KayKit
+    const mod = await import(new URL(`${SKIN_BASE}scene3d.js`, document.baseURI).href);   // Three.js 3D dùng chung cho cả bản web & bản app
     if (!mod.webglOK()) return;
     await mod.init({ stage: $('.stage') });
     mod.buildTiles(BOARD.map((t, i) => ({
@@ -1830,7 +1831,7 @@ function renderLobby() {
     ? (L.seats.length < 2 ? 'Gửi link mời bạn bè hoặc thêm máy để bắt đầu.' : 'Sẵn sàng! Bấm Bắt đầu khi đủ người.')
     : 'Đang chờ chủ phòng bắt đầu…';
 }
-const WEB_URL = IS_APP ? 'https://duydev1205.github.io/Monopoly/' : `${location.origin}${location.pathname}`;   // app: link mời luôn trỏ về bản web
+const WEB_URL = window.__TAURI__ ? 'https://duydev1205.github.io/Monopoly/' : `${location.origin}${location.pathname}`;   // app: link mời luôn trỏ về bản web
 const inviteLink = () => `${WEB_URL}?room=${lobbyInfo?.code || ''}`;
 $('#seatList').addEventListener('click', (e) => {
   if (e.target.closest('[data-mychar]') && lobbyInfo) {
@@ -1884,11 +1885,11 @@ $('#chatForm').addEventListener('submit', (e) => {
 
 // ===== Menu / Cài đặt trong ván =====
 const OPT_THEMES_3D = [
-  { key: 'midnight', short: 'Dạ Khúc', full: 'Dạ Khúc Huyền Quang', thumb: 'skin/art/thumb_midnight.webp', a: '#f2b857', b: '#5280ff', bg: 'linear-gradient(135deg,#131836,#2a2158)' },
-  { key: 'sakura', short: 'Bạch Anh Đào', full: 'Bạch Anh Đào', thumb: 'skin/art/thumb_sakura.webp', a: '#f08bb2', b: '#ffd984', bg: 'linear-gradient(135deg,#2b1224,#62264e)' },
-  { key: 'wood', short: 'Hoàng Kim', full: 'Hoàng Kim Sơn Mài', thumb: 'skin/art/thumb_wood.webp', a: '#ecc054', b: '#b83226', bg: 'linear-gradient(135deg,#260e09,#6b2816)' },
-  { key: 'ocean', short: 'Hải Vực', full: 'Hải Vực Tinh Lam', thumb: 'skin/art/thumb_ocean.webp', a: '#5ce0e6', b: '#f4c868', bg: 'linear-gradient(135deg,#081c2b,#14536b)' },
-  { key: 'cosmos', short: 'Vũ Trụ', full: 'Tinh Không Vũ Trụ', thumb: 'skin/art/thumb_cosmos.webp', a: '#76f2ff', b: '#a875ff', bg: 'linear-gradient(135deg,#090d22,#241d5c)' },
+  { key: 'midnight', short: 'Dạ Khúc', full: 'Dạ Khúc Huyền Quang', thumb: `${SKIN_BASE}art/thumb_midnight.webp`, a: '#f2b857', b: '#5280ff', bg: 'linear-gradient(135deg,#131836,#2a2158)' },
+  { key: 'sakura', short: 'Bạch Anh Đào', full: 'Bạch Anh Đào', thumb: `${SKIN_BASE}art/thumb_sakura.webp`, a: '#f08bb2', b: '#ffd984', bg: 'linear-gradient(135deg,#2b1224,#62264e)' },
+  { key: 'wood', short: 'Hoàng Kim', full: 'Hoàng Kim Sơn Mài', thumb: `${SKIN_BASE}art/thumb_wood.webp`, a: '#ecc054', b: '#b83226', bg: 'linear-gradient(135deg,#260e09,#6b2816)' },
+  { key: 'ocean', short: 'Hải Vực', full: 'Hải Vực Tinh Lam', thumb: `${SKIN_BASE}art/thumb_ocean.webp`, a: '#5ce0e6', b: '#f4c868', bg: 'linear-gradient(135deg,#081c2b,#14536b)' },
+  { key: 'cosmos', short: 'Vũ Trụ', full: 'Tinh Không Vũ Trụ', thumb: `${SKIN_BASE}art/thumb_cosmos.webp`, a: '#76f2ff', b: '#a875ff', bg: 'linear-gradient(135deg,#090d22,#241d5c)' },
 ];
 const OPT_THEMES_WEB = [
   { key: 'sakura', short: 'Anh Đào', full: 'Hoa anh đào', a: '#f08bb2', b: '#ffd6ec', bg: 'linear-gradient(135deg,#4d1b3b,#c95f97)' },

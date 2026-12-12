@@ -1,7 +1,7 @@
 // Quân cờ (8 tượng nhân vật flagship WLOP với shader Live2D 2.5D + 6 hoạt ảnh), công trình Việt Nam thích ứng 5 chủ đề,
 // 12 bộ xúc xắc xa xỉ PBR (khảm vàng, chạm lõm bumpMap sắc nét, hào quang hạ cánh), phi thuyền đồng thau, kho báu, hiệu ứng.
 import {
-  THREE, ctx, TILE, TH, tp, faceNear, canvas, texOf, rr, FONT, wlop, flat, toWlop, contactShadow, glowTex, col, mixHex, ease, rnd, seeded, MAXANI,
+  THREE, ctx, TILE, TH, tp, faceNear, canvas, texOf, rr, FONT, wlop, flat, toWlop, contactShadow, glowTex, col, mixHex, ease, rnd, seeded, MAXANI, SKIN_BASE,
 } from './core.js';
 import { onFx, setTileTarget } from './board.js';
 import {
@@ -533,12 +533,12 @@ export function getActiveHeroIds() {
 
 export function isStandeeReady(id) {
   const n = (((id | 0) % 8) + 8) % 8;
-  return standeeTexReady.has(`skin/chars/sprite_c${n}.webp`);
+  return standeeTexReady.has(`${SKIN_BASE}chars/sprite_c${n}.webp`);
 }
 
 export async function prewarmHeroStandee(id, { priority = false, uploadGpu = true } = {}) {
   const n = (((id | 0) % 8) + 8) % 8;
-  const tex = await loadStandeeTex(`skin/chars/sprite_c${n}.webp`, { priority });
+  const tex = await loadStandeeTex(`${SKIN_BASE}chars/sprite_c${n}.webp`, { priority });
   if (tex && uploadGpu && !standeeGpuUploaded.has(tex)) {
     await new Promise((r) => setTimeout(r, 0));
     uploadTextureGpu(tex);
@@ -552,7 +552,7 @@ export function getHouseGlbNames() {
 
 export function prewarmHouseGlbByName(name) {
   if (!name) return Promise.resolve(null);
-  return glb(`skin/models3/houses/${name}.glb`);
+  return glb(`${SKIN_BASE}models3/houses/${name}.glb`);
 }
 
 export function prewarmPieceTextures() {
@@ -572,7 +572,7 @@ export function prewarmPieceTextures() {
 export function kickstartActiveHeroes() {
   const active = getActiveHeroIds();
   active.forEach((id) => {
-    const path = `skin/chars/sprite_c${id}.webp`;
+    const path = `${SKIN_BASE}chars/sprite_c${id}.webp`;
     if (!standeeTexReady.has(path)) loadStandeeTex(path, { priority: false });
   });
 }
@@ -580,7 +580,7 @@ export function kickstartActiveHeroes() {
 export function prioritizeHeroes(ids = []) {
   ids.forEach((id) => {
     const n = (((id | 0) % 8) + 8) % 8;
-    loadStandeeTex(`skin/chars/sprite_c${n}.webp`, { priority: true });
+    loadStandeeTex(`${SKIN_BASE}chars/sprite_c${n}.webp`, { priority: true });
   });
 }
 
@@ -1579,7 +1579,7 @@ function buildCharTokenSync(id, tex) {
 
 async function charToken(k, { priority = true } = {}) {
   const id = (((k | 0) % 8) + 8) % 8;
-  const path = `skin/chars/sprite_c${id}.webp`;
+  const path = `${SKIN_BASE}chars/sprite_c${id}.webp`;
   const tex = standeeTexReady.get(path) ?? await loadStandeeTex(path, { priority });
   return buildCharTokenSync(id, tex);
 }
@@ -1800,12 +1800,12 @@ export function setTokens(players) {
   // Fast synchronous warm-start path: if all active match heroes are already prewarmed in cache, assemble instantly (<1ms)!
   const allReady = players.every((p) => {
     const id = (((p.char ?? 0) | 0) % 8 + 8) % 8;
-    return standeeTexReady.has(`skin/chars/sprite_c${id}.webp`);
+    return standeeTexReady.has(`${SKIN_BASE}chars/sprite_c${id}.webp`);
   });
   if (allReady) {
     const built = players.map((p, idx) => {
       const id = (((p.char ?? 0) | 0) % 8 + 8) % 8;
-      const tex = standeeTexReady.get(`skin/chars/sprite_c${id}.webp`);
+      const tex = standeeTexReady.get(`${SKIN_BASE}chars/sprite_c${id}.webp`);
       const ch = buildCharTokenSync(id, tex);
       return assembleToken(p, idx, ch, initYaw, initPitch);
     });
@@ -2394,7 +2394,7 @@ async function houseModel(type, lvl, style, color) {
   }
   const list = type === 'resort' ? BUILD.resort : BUILD[Math.min(4, lvl)];
   const name = list[((style ?? 0) % list.length + list.length) % list.length];
-  const gl = await glb(`skin/models3/houses/${name}.glb`);
+  const gl = await glb(`${SKIN_BASE}models3/houses/${name}.glb`);
   if (!gl) {
     g.add(ownerBaseTrim(color));
     g.add(ownerFlag(color, 0.56));
