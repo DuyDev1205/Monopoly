@@ -1500,13 +1500,13 @@ function buildCourt() {
     const [map, metalMap, roughMap] = courtArtMaps(cachedIm, Tm);
     court = new THREE.Mesh(
       _courtGeo,
-      wlop('#ffffff', { map, metalnessMap: metalMap, roughnessMap: roughMap, metalness: 0.72, roughness: 0.56, envMapIntensity: 0.85, shared: false, rim: 0.18 })
+      wlop('#ffffff', { map, metalnessMap: metalMap, roughnessMap: roughMap, metalness: 0.72, roughness: 0.56, envMapIntensity: 0.85, shared: false, rim: 0.18, mapBias: -0.45 })
     );
   } else {
     // Khởi tạo tức thì (<0.2ms) với màu nền chủ đề trong lúc tải court_<theme>.webp (bỏ 100% vẽ thủ tục 2048x2048x3 bị bỏ đi ngay sau 5ms!)
     court = new THREE.Mesh(
       _courtGeo,
-      wlop(Tm.court[0], { metalness: 0.35, roughness: 0.65, envMapIntensity: 0.65, shared: false, rim: 0.18 })
+      wlop(Tm.court[0], { metalness: 0.35, roughness: 0.65, envMapIntensity: 0.65, shared: false, rim: 0.18, mapBias: -0.45 })
     );
   }
   court.rotation.x = -Math.PI / 2; court.position.y = 0.008; court.receiveShadow = true; court.name = 'court';
@@ -1664,8 +1664,8 @@ export function buildTiles(list) {
     const bodyGeo = corner ? geos.bodyCorner : (isVert ? geos.bodyV : geos.bodyH);
     const body = new THREE.Mesh(bodyGeo, bodyM);
     body.position.set(t.x, TH / 2, t.z); body.receiveShadow = true; body.castShadow = true; body.userData.tile = i;
-    // Mặt ô đất hoàn thiện lì chống lóa (anti-glare) để chữ luôn sắc nét dưới mọi góc nghiêng & không cháy bloom
-    const topM = wlop('#ffffff', { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14, shared: false, rim: 0.0, shadow: 0.10 });
+    // Mặt ô đất hoàn thiện lì chống lóa (anti-glare) + mipmap bias -0.55 để chữ luôn sắc nét như dao cạo trên cả mobile
+    const topM = wlop('#ffffff', { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14, shared: false, rim: 0.0, shadow: 0.10, mapBias: -0.55 });
     const top = new THREE.Mesh(corner ? geos.topCorner : geos.topSide, topM);
     top.rotation.order = 'YXZ'; top.rotation.set(-Math.PI / 2, t.rotY, 0);
     top.position.set(t.x, TH + 0.004, t.z); top.receiveShadow = true;

@@ -173,9 +173,23 @@ export function releaseCutscene() {
 
 function computePixelRatio(w = innerWidth, h = innerHeight) {
   const dpr = window.devicePixelRatio || 1;
-  // Ngân sách điểm ảnh thông minh theo mức đồ họa: không ép supersampling 1.5x lên màn 1080p 1x gây drop FPS trên GPU tích hợp
+  const isSmall = IS_MOBILE || Math.min(w || 0, h || 0) <= 720;
+  // Ngân sách điểm ảnh thông minh:
+  // - Trên mobile (CSS px nhỏ ~390x844 nhưng màn hình Retina 2x–3x), giữ DPR Retina 2x–2.5x để mặt sân & chữ ô đất siêu sắc nét mà tổng số pixel vẫn nhẹ hơn 1080p desktop!
+  // - Trên desktop màn lớn, giữ nguyên ngân sách 1x–1.5x để tối ưu GPU tích hợp 60 FPS.
   let desired, maxPixels;
-  if (perfTier >= 2) {
+  if (isSmall) {
+    if (perfTier >= 2) {
+      desired = Math.min(2.6, Math.max(1.5, dpr));
+      maxPixels = 2200 * 1200;
+    } else if (perfTier === 1) {
+      desired = Math.min(2.25, Math.max(1.5, dpr));
+      maxPixels = 1850 * 1000;
+    } else {
+      desired = Math.min(1.8, Math.max(1.25, dpr));
+      maxPixels = 1360 * 768;
+    }
+  } else if (perfTier >= 2) {
     desired = Math.min(1.5, Math.max(1, dpr));
     maxPixels = 2560 * 1440;
   } else if (perfTier === 1) {
@@ -210,7 +224,7 @@ export async function init({ stage } = {}) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.setClearColor(0x000000, 0);
-  painterly = createPainterlyPass(renderer);
+  painterly = createPainterlyPass(renderer, { isMobile: IS_MOBILE });
   applyPerfTier(perfTier, { refit: false });
 
   scene = new THREE.Scene();
@@ -577,7 +591,11 @@ function fitCamera() {
     host.style.width = Wv + 'px'; host.style.height = Hv + 'px';
   }
   camera.aspect = Wv / Hv;
+  const isCompact = IS_MOBILE || Math.min(Wv, Hv) <= 720;
+  const isPortraitMobile = Wv <= 720 && Hv > Wv;
+  HERO.el = isPortraitMobile ? 0.90 : 0.665;
   const db = renderer.getDrawingBufferSize(_tmpSize);
+  painterly?.setCompact?.(isCompact);
   painterly?.resize?.(db.x, db.y);
   if (mode === 'debug') { camera.updateProjectionMatrix(); return; }
   camera.fov = DEFAULT_FOV;
@@ -589,11 +607,11 @@ function fitCamera() {
   }
   // Vùng khung an toàn trung tâm thích ứng Desktop, Điện thoại dọc (Portrait) & Điện thoại ngang (Landscape)
   let topPad, botPad, sidePad;
-  if (Wv <= 720 && Hv > Wv) {
-    // Portrait mobile: chừa viền ngang đủ thoáng cho mép vàng bàn cờ 3D & chừa khung trên/dưới cho 4 thẻ + nút Gieo
-    topPad = Math.max(152, Math.min(220, Hv * 0.21));
-    botPad = Math.max(156, Math.min(215, Hv * 0.20));
-    sidePad = Math.max(18, Wv * 0.055);
+  if (isPortraitMobile) {
+    // Portrait mobile: góc nhìn dốc hơn (51.6°) để mặt ô đất cao to & rõ nét hơn +35%, chừa viền thoáng vừa khít mép vàng bàn cờ
+    topPad = Math.max(152, Math.min(220, Hv * 0.20));
+    botPad = Math.max(154, Math.min(212, Hv * 0.19));
+    sidePad = Math.max(10, Wv * 0.028);
   } else if (Hv <= 500 && Wv > Hv) {
     // Landscape mobile: chừa 2 bên cho 4 thẻ người chơi gọn
     topPad = Math.max(54, Hv * 0.14);
@@ -607,7 +625,7 @@ function fitCamera() {
   const rect = { x: sidePad, y: topPad, w: Math.max(120, Wv - sidePad * 2), h: Math.max(140, Hv - topPad - botPad) };
   const dir = camDir(HERO.az, HERO.el);
   const pts = [];
-  const R = W / 2 + 0.12;
+  const R = W / 2 + (isPortraitMobile ? 0.30 : 0.12);
   [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => pts.push(new THREE.Vector3(sx * R, TH, sz * R))));
   let D = 22;
   for (let it = 0; it < 6; it++) {

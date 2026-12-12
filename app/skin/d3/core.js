@@ -155,12 +155,13 @@ export const wlopUniforms = {
   uWlopShadowTint: { value: new THREE.Color('#726da8') },
 };
 
-function attachWlopShader(mat, { rimStr = 0.55, rimPow = 2.6, rimTint = null, shadowBoost = 0.35 } = {}) {
+function attachWlopShader(mat, { rimStr = 0.55, rimPow = 2.6, rimTint = null, shadowBoost = 0.35, mapBias = 0 } = {}) {
   const localRimStr = { value: rimStr };
   const localRimPow = { value: rimPow };
   const localShadow = { value: shadowBoost };
+  const localMapBias = { value: mapBias };
   const localTint = rimTint ? { value: new THREE.Color(rimTint) } : null;
-  mat.customProgramCacheKey = () => `wlop-pbr-${mat.isMeshPhysicalMaterial ? 'p' : 's'}${localTint ? '-t' : ''}-v2`;
+  mat.customProgramCacheKey = () => `wlop-pbr-${mat.isMeshPhysicalMaterial ? 'p' : 's'}${localTint ? '-t' : ''}${mapBias ? '-b' : ''}-v3`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWlopRimCol = localTint || wlopUniforms.uWlopRimCol;
     shader.uniforms.uWlopRimDir = wlopUniforms.uWlopRimDir;
@@ -168,7 +169,8 @@ function attachWlopShader(mat, { rimStr = 0.55, rimPow = 2.6, rimTint = null, sh
     shader.uniforms.uWlopRimStr = localRimStr;
     shader.uniforms.uWlopRimPow = localRimPow;
     shader.uniforms.uWlopShadow = localShadow;
-    shader.fragmentShader = shader.fragmentShader
+    if (mapBias) shader.uniforms.uWlopMapBias = localMapBias;
+    let fs = shader.fragmentShader
       .replace(
         '#include <dithering_pars_fragment>',
         `#include <dithering_pars_fragment>
@@ -177,7 +179,7 @@ function attachWlopShader(mat, { rimStr = 0.55, rimPow = 2.6, rimTint = null, sh
         uniform vec3 uWlopShadowTint;
         uniform float uWlopRimStr;
         uniform float uWlopRimPow;
-        uniform float uWlopShadow;`
+        uniform float uWlopShadow;${mapBias ? '\n        uniform float uWlopMapBias;' : ''}`
       )
       .replace(
         '#include <opaque_fragment>',
@@ -197,8 +199,21 @@ function attachWlopShader(mat, { rimStr = 0.55, rimPow = 2.6, rimTint = null, sh
         outgoingLight = wVelvet + wRimAdd;
         #include <opaque_fragment>`
       );
+    if (mapBias) {
+      fs = fs.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv, uWlopMapBias );
+          #ifdef DECODE_VIDEO_TEXTURE
+            sampledDiffuseColor = sRGBTransferEOTF( sampledDiffuseColor );
+          #endif
+          diffuseColor *= sampledDiffuseColor;
+        #endif`
+      );
+    }
+    shader.fragmentShader = fs;
   };
-  mat.userData.wlop = { localRimStr, localRimPow, localShadow };
+  mat.userData.wlop = { localRimStr, localRimPow, localShadow, localMapBias };
   return mat;
 }
 
@@ -206,11 +221,11 @@ const wlopCache = new Map();
 /** Vật liệu PBR phong cách WLOP: bóng sâu nhung lụa + viền sáng Fresnel hoàng kim */
 export function wlop(color, {
   roughness = 0.48, metalness = 0.12, shared = true,
-  rim = 0.52, rimPow = 2.6, rimTint = null, shadow = 0.35,
+  rim = 0.52, rimPow = 2.6, rimTint = null, shadow = 0.35, mapBias = 0,
   physical = false, ...opts
 } = {}) {
   const key = shared && !opts.map && !opts.bumpMap && !opts.roughnessMap && !opts.metalnessMap && !opts.emissiveMap
-    ? `${new THREE.Color(color).getHexString()}|${roughness}|${metalness}|${rim}|${rimPow}|${rimTint || ''}|${physical}|${JSON.stringify(opts)}`
+    ? `${new THREE.Color(color).getHexString()}|${roughness}|${metalness}|${rim}|${rimPow}|${rimTint || ''}|${mapBias}|${physical}|${JSON.stringify(opts)}`
     : null;
   if (key && wlopCache.has(key)) return wlopCache.get(key);
   const Cls = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
@@ -218,7 +233,7 @@ export function wlop(color, {
   ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap'].forEach((k) => {
     if (m[k]) applyTexQuality(m[k]);
   });
-  attachWlopShader(m, { rimStr: rim, rimPow, rimTint, shadowBoost: shadow });
+  attachWlopShader(m, { rimStr: rim, rimPow, rimTint, shadowBoost: shadow, mapBias });
   if (key) wlopCache.set(key, m);
   return m;
 }

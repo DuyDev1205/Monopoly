@@ -62,6 +62,7 @@ uniform vec4 uParams;  // x=exposure, y=bloom, z=grade, w=vignette
 uniform vec4 uStyle;   // x=warmth, y=satBoost, z=invW, w=invH
 uniform vec4 uAa;      // x=edgeMinThr, y=edgeRelThr, z=subpixMax, w=maxBlend
 uniform vec4 uMood;    // x=desat (0..1), y=crimson (0..1), z=vigBoost (0..0.7), w=expBoost (-0.5..0.5)
+uniform float uSharp;  // 0..1: Contrast Adaptive Sharpening (CAS) chống nhòe sân cờ trên màn hình nhỏ
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -91,15 +92,32 @@ float sampleLuma(vec2 uv) {
   return dot(sqrt(max(t, vec3(0.0))), ${LW});
 }
 
+vec3 sampleSceneSharp(vec2 uv) {
+  vec3 sM = clamp(texture(uScene, uv).rgb, vec3(0.0), vec3(32.0));
+  if (uSharp <= 0.001) return sM;
+  vec2 inv = uStyle.zw;
+  vec3 pM = sqrt(min(sM, vec3(16.0)));
+  vec3 pN = sqrt(clamp(texture(uScene, uv + vec2(0.0,  inv.y)).rgb, vec3(0.0), vec3(16.0)));
+  vec3 pS = sqrt(clamp(texture(uScene, uv + vec2(0.0, -inv.y)).rgb, vec3(0.0), vec3(16.0)));
+  vec3 pE = sqrt(clamp(texture(uScene, uv + vec2( inv.x, 0.0)).rgb, vec3(0.0), vec3(16.0)));
+  vec3 pW = sqrt(clamp(texture(uScene, uv + vec2(-inv.x, 0.0)).rgb, vec3(0.0), vec3(16.0)));
+  vec3 mn = min(pM, min(min(pN, pS), min(pE, pW)));
+  vec3 mx = max(pM, max(max(pN, pS), max(pE, pW)));
+  vec3 amp = sqrt(clamp(min(mn, max(vec3(0.0), 1.6 - mx)) / max(mx, vec3(1e-4)), 0.0, 1.0));
+  vec3 w = -amp * clamp(uSharp, 0.0, 1.0) * 0.175;
+  vec3 pOut = max(vec3(0.0), (pM + (pN + pS + pE + pW) * w) / (1.0 + 4.0 * w));
+  return mix(pOut * pOut, sM, step(vec3(16.0), sM));
+}
+
 vec3 tonemapPixel(vec2 uv, vec3 bloomAdd) {
   vec3 s = clamp(texture(uScene, uv).rgb, vec3(0.0), vec3(32.0));
   return linearToSrgb(tonemapHueSafe((s + bloomAdd) * uParams.x));
 }
 
-// Khử răng cưa hậu-tonemap có chọn lọc theo hướng cạnh (directional FXAA span-only khi có 4x MSAA -> mịn mép mái nhà HDR, giữ sắc nét tuyệt đối cho chữ & khuôn mặt)
+// Khử răng cưa hậu-tonemap có chọn lọc theo hướng cạnh (directional FXAA span-only -> mịn mép mái nhà HDR, giữ sắc nét tuyệt đối cho chữ & mặt sân)
 vec3 applyEdgeAA(vec2 uv, vec3 bloomAdd) {
   vec2 inv = uStyle.zw;
-  vec3 centerG = tonemapPixel(uv, bloomAdd);
+  vec3 centerG = linearToSrgb(tonemapHueSafe((sampleSceneSharp(uv) + bloomAdd) * uParams.x));
   if (uAa.w <= 0.001) return centerG;
 
   float lM = sampleLuma(uv);
@@ -228,7 +246,7 @@ const PRESETS = {
   off:    { enabled: false },
 };
 
-export function createPainterlyPass(renderer) {
+export function createPainterlyPass(renderer, { isMobile = false } = {}) {
   const state = { ...PRESETS.luxury, strength: 1.0, preset: 'luxury' };
 
   if (!renderer.capabilities.isWebGL2) {
@@ -237,6 +255,7 @@ export function createPainterlyPass(renderer) {
       state,
       enabled: false,
       resize() {},
+      setCompact() {},
       setPreset(p) {
         if (typeof p === 'string' && PRESETS[p]) Object.assign(state, PRESETS[p], { preset: p });
         else if (p && typeof p === 'object') Object.assign(state, p);
@@ -324,14 +343,15 @@ export function createPainterlyPass(renderer) {
     return new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), opts);
   };
 
-  let curW = 0, curH = 0, curQuality = 2, cutsceneFast = false;
+  let curW = 0, curH = 0, curQuality = 2, cutsceneFast = false, compactMode = !!isMobile;
   let sceneRT = null, bloomA = null, bloomB = null;
   const zeroBloomTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
   zeroBloomTex.needsUpdate = true;
 
+  // Tắt hoàn toàn subpixMax (0.0) để FXAA không bao giờ làm mờ chữ tiếng Việt & họa tiết ô đất ngay cả khi GPU mobile thiếu MSAA
   const aaHigh = msaaSamples >= 4
     ? new THREE.Vector4(0.055, 0.166, 0.0, 0.45)
-    : (msaaSamples >= 2 ? new THREE.Vector4(0.042, 0.135, 0.18, 0.60) : new THREE.Vector4(0.0312, 0.10, 0.48, 0.75));
+    : (msaaSamples >= 2 ? new THREE.Vector4(0.048, 0.145, 0.0, 0.42) : new THREE.Vector4(0.042, 0.13, 0.0, 0.48));
   const aaVec = aaHigh.clone();
 
   const uBloomH = { uScene: { value: null }, uStep: { value: new THREE.Vector2() }, uThr: { value: state.threshold } };
@@ -346,6 +366,7 @@ export function createPainterlyPass(renderer) {
     uStyle: { value: new THREE.Vector4(state.warmth, state.satBoost, 1, 1) },
     uAa: { value: aaVec },
     uMood: { value: moodCur },
+    uSharp: { value: compactMode ? 0.80 : 0.20 },
   };
 
   const mBloomH = mkMat(FS_BLOOM_H, uBloomH);
@@ -361,10 +382,12 @@ export function createPainterlyPass(renderer) {
     bloomB?.dispose();
     curW = w;
     curH = h;
-    const shift = curQuality >= 2 ? 1 : 2;
+    // Giữ bloom nửa phân giải (shift = 1) trên mobile/màn nhỏ để tránh quầng bloom 1/4 độ phân giải phủ mờ lên mặt sân cờ
+    const shift = (curQuality >= 2 || compactMode || Math.min(w, h) <= 1100) ? 1 : 2;
     const hw = Math.max(2, w >> shift);
     const hh = Math.max(2, h >> shift);
-    const samples = curQuality === 0 ? Math.min(2, msaaSamples) : msaaSamples;
+    // Trên mobile ưu tiên DPR Retina 2.25x + 2x MSAA (vừa nét gấp đôi vừa nhẹ băng thông GPU để giữ 60 FPS)
+    const samples = (curQuality === 0 || isMobile) ? Math.min(2, msaaSamples) : msaaSamples;
     sceneRT = mkRT(w, h, { depth: true, samples });
     bloomA = curQuality > 0 ? mkRT(hw, hh) : null;
     bloomB = curQuality > 0 ? mkRT(hw, hh) : null;
@@ -389,6 +412,12 @@ export function createPainterlyPass(renderer) {
     set enabled(v) { state.enabled = !!v; },
     resize(w, h) {
       if (w > 1 && h > 1) ensureSize(w, h);
+    },
+    setCompact(on) {
+      const next = !!on;
+      if (next === compactMode) return;
+      compactMode = next;
+      if (curW > 1 && curH > 1) ensureSize(curW, curH, true);
     },
     setPreset(preset) {
       if (typeof preset === 'string' && PRESETS[preset]) {
@@ -447,12 +476,12 @@ export function createPainterlyPass(renderer) {
       renderer.clear();
       renderer.render(scene, camera);
 
-      // Pass 2a/2b: Separable Soft Bloom (bỏ qua ở tier 0 hoặc trong Cutscene vì Canvas VFX đã vẽ toàn bộ hào quang trên cùng -> tiết kiệm ~45% GPU!)
+      // Pass 2a/2b: Separable Soft Bloom (trên mobile nâng nhẹ ngưỡng & giảm sương bloom để chữ ô đất luôn trong trẻo)
       const doBloom = !cutsceneFast && curQuality > 0 && bloomA && bloomB && state.bloom > 0.01;
       if (doBloom) {
         const hw = bloomA.width;
         const hh = bloomA.height;
-        uBloomH.uThr.value = state.threshold;
+        uBloomH.uThr.value = compactMode ? (state.threshold + 0.14) : state.threshold;
         uBloomH.uStep.value.set(1.25 / hw, 0.0);
         drawPass(mBloomH, bloomA);
 
@@ -463,13 +492,15 @@ export function createPainterlyPass(renderer) {
         uComp.uBloom.value = zeroBloomTex;
       }
 
-      // Pass 2c: Composite cuối ra màn hình chính (ACES + luxury warmth + edge focus vignette + cinematic mood)
+      // Pass 2c: Composite cuối ra màn hình chính (CAS làm nét + ACES + luxury warmth + edge focus vignette + cinematic mood)
       const nowM = performance.now();
       const dtM = Math.min(0.05, Math.max(0.001, (nowM - lastMoodT) / 1000));
       lastMoodT = nowM;
       moodCur.lerp(moodTgt, 1 - Math.exp(-dtM * 6.5));
-      uComp.uParams.value.set(state.exposure, doBloom ? state.bloom : 0, state.grade, state.vignette);
+      const bloomAmt = doBloom ? (compactMode ? state.bloom * 0.58 : state.bloom) : 0;
+      uComp.uParams.value.set(state.exposure, bloomAmt, state.grade, state.vignette);
       uComp.uStyle.value.set(state.warmth, state.satBoost, 1.0 / w, 1.0 / h);
+      uComp.uSharp.value = cutsceneFast ? 0.0 : (compactMode ? 0.80 : 0.20);
       drawPass(mComp, null);
 
       renderer.autoClear = prevAutoClear;
